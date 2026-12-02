@@ -8,13 +8,37 @@
 
 #include <nlohmann/json.hpp>
 
+#include <tinyplug/user_defaults.hpp>
+
 namespace tiny::clap {
 
 // MARK: - plugin
 
 bool Plugin::init() noexcept
 {
+    _start_from_user_defaults(); // Before the host's first state load or activation.
     return true;
+}
+
+// A new instance starts on the user's defaults: the window size, and the default preset's values, document and
+// name, as though they were the plug-in's own. No undo step and nothing told to the host, which hasn't asked for a
+// value yet; `activate` configures the processor from `_hostvalues`. Whatever the host loads replaces all of it.
+auto Plugin::_start_from_user_defaults() -> void
+{
+    if (const auto size = user_defaults::window_size()) _edit_store.set_default_size(*size);
+
+    const auto preset = user_defaults::initial_preset();
+    if (!preset) return;
+    preset->for_each_value([this](uint32_t address, double knob) {
+        const auto& param = User_params::param_spec(address);
+        _hostvalues[address].store(params::knob_to_host(knob, param.semantics), std::memory_order_relaxed);
+    });
+#if TINY_HAS_STATE
+    const auto doc = state::decode_record_or_default<models::Resolved::State>(preset->record);
+    _state.on_session_load(doc);
+    _state_link.seed(doc);
+#endif
+    _edit_store.seed(preset->info(), preset->knob_params());
 }
 
 bool Plugin::activate(double sampleRate, uint32_t /*minFrameCount*/, uint32_t maxFrameCount) noexcept

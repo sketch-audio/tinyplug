@@ -94,6 +94,7 @@ target_compile_definitions(state_adapter_test PRIVATE TINY_FIXTURES_DIR="${CMAKE
 tiny_add_test(state_link_test LIBS ${TINY_PLUG_LIB} INCLUDES ${_standin})
 tiny_add_test(edit_undo_test LIBS ${TINY_PLUG_LIB} INCLUDES ${_standin})
 tiny_add_test(edit_store_test LIBS ${TINY_PLUG_LIB} INCLUDES ${_view_standin})
+tiny_add_test(user_defaults_test)
 
 # Text.
 tiny_add_test(tiny_text_test LIBS ${TINY_TEXT_LIB} tiny::skia)

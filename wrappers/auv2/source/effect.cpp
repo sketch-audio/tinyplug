@@ -8,6 +8,7 @@
 #include <AudioUnitSDK/AUUtility.h> // Serialize
 
 #include <tiny_core/denormal_guard.hpp>
+#include <tinyplug/user_defaults.hpp>
 
 namespace tiny::auv2 {
 
@@ -80,6 +81,29 @@ Effect::Effect(AudioUnit component) : Super{component, num_inputs, num_outputs}
         .execute = [this] { _apply_pending(); },
         .interval = 0.05,
     });
+
+    _start_from_user_defaults(); // Before the host's first RestoreState or Initialize.
+}
+
+// A new instance starts on the user's defaults: the window size, and the default preset's values, document and
+// name, as though they were the plug-in's own. No undo step and nothing told to the host; `Initialize` configures the
+// processor from `Globals()`. Whatever the host restores replaces all of it.
+auto Effect::_start_from_user_defaults() -> void
+{
+    if (const auto size = user_defaults::window_size()) _edit_store.set_default_size(*size);
+
+    const auto preset = user_defaults::initial_preset();
+    if (!preset) return;
+    preset->for_each_value([this](uint32_t address, double knob) {
+        const auto& param = User_params::param_spec(address);
+        Globals()->SetParameter(address, static_cast<float>(params::knob_to_host(knob, param.semantics)));
+    });
+#if TINY_HAS_STATE
+    const auto doc = state::decode_record_or_default<models::Resolved::State>(preset->record);
+    _state.on_session_load(doc);
+    _state_link.seed(doc);
+#endif
+    _edit_store.seed(preset->info(), preset->knob_params());
 }
 
 Effect::~Effect()

@@ -21,6 +21,7 @@ target_sources(${TINY_PLUG_LIB} INTERFACE FILE_SET HEADERS BASE_DIRS ${CMAKE_CUR
     include/tinyplug/timeline_resolver.hpp
     include/tinyplug/tinyplug.hpp
     include/tinyplug/undo_history.hpp
+    include/tinyplug/user_defaults.hpp
 )
 
 # Public include root → consumers write <tinyplug/...>.

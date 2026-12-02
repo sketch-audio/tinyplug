@@ -125,6 +125,7 @@ private:
     bool _passing{};
 #endif
     auto _input(const process::Event::Any& input, int32_t offset) -> void;
+    auto _start_from_user_defaults() -> void;
     auto _collect_notes(Steinberg::Vst::ProcessData& data) -> void;
     auto _send_notes(Steinberg::Vst::ProcessData& data) -> void;
 

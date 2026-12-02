@@ -238,6 +238,7 @@ protected:
     auto _setup_state() -> void;
 #endif
 
+    auto _start_from_user_defaults() -> void;
     auto _drain_worker_to_editor() -> void;
 
 };

@@ -12,6 +12,8 @@
 #include "AAX_CStateTaperDelegate.h"
 #include "AAX_TransportTypes.h"
 
+#include <tinyplug/user_defaults.hpp>
+
 #include "adapters.hpp"
 #include "chunk_writer.hpp"
 #include "display_delegate.hpp"
@@ -148,6 +150,8 @@ AAX_Result Parameters::EffectInit()
     bypass_param->SetNumberOfSteps(2);
     bypass_param->SetType(AAX_eParameterType_Discrete);
     mParameterManager.AddParameter(bypass_param.release());
+
+    _start_from_user_defaults(); // Before the first coefficients, reset and chunk call.
 
     // Everything is dirty at startup so the first GenerateCoefficients hands the
     // algorithm a complete initial state.
@@ -642,6 +646,30 @@ auto Parameters::_make_chunk() const -> Chunk_ptr
     _cached = image;
     _cached_key = key;
     return image;
+}
+
+// A new instance starts on the user's defaults: the window size, and the default preset's values, document and
+// name, as though they were the plug-in's own. Each value goes in as the host's echo would (`UpdateNormalizedValue`),
+// not as a request to set it; the first `GenerateCoefficients` sends them all. The algorithm takes the document from
+// `ResetFieldData`, and it goes out again at the next flush in case an algorithm was already running. No undo step.
+// Whatever Pro Tools loads afterwards (a session, its own user default) replaces all of it.
+auto Parameters::_start_from_user_defaults() -> void
+{
+    if (const auto size = user_defaults::window_size()) _edit_store.set_default_size(*size);
+
+    const auto preset = user_defaults::initial_preset();
+    if (!preset) return;
+    preset->for_each_value([this](uint32_t address, double knob) {
+        if (auto* aax_param = get_aax_param(&mParameterManager, address)) aax_param->UpdateNormalizedValue(knob);
+    });
+#if TINY_HAS_STATE
+    {
+        const auto doc = state::decode_record_or_default<State_model>(preset->record);
+        const auto lock = std::lock_guard{_state_mutex};
+        _state_link.seed(doc, state::Editor_link<State_model>::Resend::Yes);
+    }
+#endif
+    _edit_store.seed(preset->info(), preset->knob_params());
 }
 
 auto Parameters::_mirror_params() -> void

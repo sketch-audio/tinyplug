@@ -131,6 +131,7 @@ private:
     auto _update_state(const Maybe_values<double>& knob_values, State_map legacy_editor,
                        std::span<const std::byte> record, const Load_info& info) -> void;
     auto _load_state_record(std::span<const std::byte> record) -> void;
+    auto _start_from_user_defaults() -> void;
 
     // ClassInfo. Hosts may save and load it from any thread. A save builds on the calling thread from
     // what is safe anywhere (Globals(), the processor's document, the edit store); a load from off

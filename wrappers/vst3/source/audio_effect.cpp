@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <tiny_core/denormal_guard.hpp>
+#include <tinyplug/user_defaults.hpp>
 
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
@@ -140,7 +141,27 @@ Steinberg::tresult PLUGIN_API Audio_effect::initialize(Steinberg::FUnknown* cont
     if constexpr (Plug_info::Wants::notes_in) addEventInput(u"Notes In", 16);
     if constexpr (Plug_info::Wants::notes_out) addEventOutput(u"Notes Out", 16);
 
+    _start_from_user_defaults(); // Before the host's first setState or setupProcessing.
+
     return Steinberg::kResultOk;
+}
+
+// A new instance starts on the user's default preset: its values and document, as though they were the plug-in's
+// own. `setupProcessing` configures from `_host_values`, and `getState` writes them. The controller reads the same
+// file in its own `initialize` (the two halves may not share a process), so the host's first
+// `getState` -> `setComponentState` moves nothing. Whatever the host restores replaces all of it.
+auto Audio_effect::_start_from_user_defaults() -> void
+{
+    const auto preset = user_defaults::initial_preset();
+    if (!preset) return;
+    preset->for_each_value([this](uint32_t address, double knob) {
+        _host_values[address].store(knob, std::memory_order_relaxed);
+    });
+#if TINY_HAS_STATE
+    const auto doc = state::decode_record_or_default<models::Resolved::State>(preset->record);
+    const auto lock = std::lock_guard{_state_mutex};
+    _state.on_session_load(doc);
+#endif
 }
 
 Steinberg::tresult PLUGIN_API Audio_effect::terminate()

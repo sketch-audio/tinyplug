@@ -824,6 +824,25 @@ the step opens in `setComponentState` and the editor's half lands at the end of 
 There is no `notify`, `save_state` or `load_state` on the editor: dark mode is
 `View_context::dark` each frame, a load's edge is `edit.view.loads()`.
 
+### User defaults → where a new instance starts
+
+[`<tinyplug/user_defaults.hpp>`](libs/tinyplug/include/tinyplug/user_defaults.hpp) (files in
+[`<tiny_core/user_defaults.hpp>`](libs/tiny_core/include/tiny_core/user_defaults.hpp)): a default preset
+(`default_preset.json`, preset JSON with its `name`) and a default window size (`default_window.json`) per user and
+plug-in, in `platform::Paths::shared_writable` beside the plug-in's other files, so every format and process sees one
+choice. The editor writes them (`save_preset(edit.state_adapter.preset_state({.name = ...}))`, `save_window_size`,
+and `edit.size.set_default` for its own instance); a write is a temporary file and a rename. `TINY_USER_DEFAULTS_DIR`
+moves the folder (the fake hosts point it at a folder of their own). The web format has neither.
+
+Each wrapper reads them once, at instantiation, **before any host load**, in `_start_from_user_defaults`
+(CLAP `init`, AUv2's constructor, VST3's processor and controller `initialize` each, AUv3 `init`, AAX `EffectInit`):
+the size becomes the `Edit_store`'s default (what a session without a size opens at), the preset's values go where the
+processor is configured from, its document seeds both copies (`Editor_link::seed`, resent to AAX's algorithm), and the
+view hears it through `Edit_store::seed` as a preset load. **No undo step, no load counted, nothing told to the
+host**: it is what the instance is, and any host load replaces it whole. VST3's halves read the same file each, so the
+host's first `getState` -> `setComponentState` moves nothing; don't make one of them depend on that sync. A missing,
+damaged or oversized file is no default: the instance starts on its own defaults, as before.
+
 ## Latency change protocol (consistent across formats)
 
 Every wrapper implements the same pattern:

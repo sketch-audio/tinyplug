@@ -91,6 +91,8 @@ Presets are json files with an extension of your choosing. They contain the pers
 - To load a preset from your plug-in's interface, load the json into memory, obtain the knob values (from `State_adapter::Actor`) and emit actions setting the parameter values.
 - The host may also load a preset from its own interface, in which case it sets the parameter values. If you need to update your UI in response to a host-loaded preset, consider adding some "extra" state when saving the preset. AUv3 hosts may even save a user preset on their own. If this is the case, the editor state receives an extra `"preset-name"` key with value `std::string`.
 
+- A user may choose a default preset and window size for new instances: `<tinyplug/user_defaults.hpp>` writes them from the editor, and every format starts a new instance there, before any host load and without an undo step. Not on the web.
+
 Then in your build, let tinyplug know your preset extension and directory. The framework will automatically make your presets available in the native formats and bundle them (when possible) in the correct location so that they may appear in the host interface.
 - AAX: `.tfx` placed in your plug-in bundle.
 - AUv2: custom

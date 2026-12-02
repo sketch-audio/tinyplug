@@ -60,6 +60,12 @@ struct Rig {
 
 auto name(Rig& r) -> std::string { return std::string{r.view().get().preset_name.view()}; }
 
+auto contains(const std::vector<std::byte>& bytes, std::string_view text) -> bool
+{
+    const auto* begin = reinterpret_cast<const char*>(bytes.data());
+    return std::string_view{begin, bytes.size()}.find(text) != std::string_view::npos;
+}
+
 auto add_tests() -> void
 {
     Tests::add("view: an edit is a step at the frame's end; the restored part never is", [] {
@@ -166,6 +172,51 @@ auto add_tests() -> void
         r.frame([&](auto) { r.history.actor().transaction([&] { r.store.size_handle().request(600, 450); }); });
         expect_true(!r.history.can_undo(), "no step");
         expect_true(r.store.size() == Rect_size{600, 450}, "but the size is kept");
+    });
+
+    Tests::add("size: a session without a size opens at the default, one with a size keeps it", [] {
+        auto r = Rig{Sizing{.preferred = {400, 300}, .min = {200, 150}, .max = Rect_size{1000, 800}}};
+        r.store.set_default_size({520, 390}); // The user's default, at instantiation.
+        expect_true(r.store.size() == Rect_size{520, 390}, "a new instance opens at the default");
+        expect_true(r.store.size_handle().default_size() == Rect_size{520, 390}, "and says so");
+        expect_true(!r.store.save().size, "but its session holds no size: it follows the default");
+        r.frame();
+        expect_true(!r.history.can_undo(), "setting the default is no undo step");
+
+        auto sized = Rig{};
+        sized.store.resized({613, 411});
+        sized.frame();
+        r.host_load({.5, .5}, {}, sized.store.save());
+        expect_true(r.store.size() == Rect_size{613, 411}, "a session's own size wins");
+        r.store.set_default_size({480, 360});
+        expect_true(r.store.size() == Rect_size{613, 411}, "and a new default doesn't move it");
+
+        r.host_load({.5, .5}, {}, Rig{}.store.save());
+        expect_true(r.store.size() == Rect_size{480, 360}, "a session without a size opens at the default in effect");
+
+        r.store.set_default_size({5000, 10});
+        expect_true(r.store.size() == Rect_size{1000, 150}, "the default is clamped to the sizing");
+        r.store.size_handle().set_default({640, 480});
+        expect_true(r.store.size() == Rect_size{640, 480}, "and the editor may set it");
+    });
+
+    Tests::add("seed: a new instance's view starts on the default preset, outside undo and not counted as a load", [] {
+        auto r = Rig{};
+        const auto g0 = r.view().generation();
+        const auto params = std::array{.3, .7};
+        r.store.seed(Load_info{.kind = Load_info::Kind::Preset, .name = "Start Here"}, params);
+        expect_true(name(r) == "Start Here", "the hook named it");
+        expect_true(r.view().get().loads_seen == 1, "the hook ran once");
+        expect_true(r.view().loads() == 0, "not a host load");
+        expect_true(r.view().generation() > g0, "the editor sees the change");
+        r.frame();
+        expect_true(!r.history.can_undo(), "no undo step, before or after a frame");
+        expect_true(contains(r.store.save().undoable, "Start Here"), "a save holds it");
+
+        r.frame([&](auto) { r.view().edit([](auto& v) { v.undoable.preset_name = "Edited"; }); });
+        r.undo();
+        expect_true(name(r) == "Start Here", "undo goes back to the seed, not before it");
+        expect_true(!r.history.can_undo(), "and no further");
     });
 
     Tests::add("handle: generation moves with every change to the undoable part", [] {

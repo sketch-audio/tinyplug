@@ -184,6 +184,7 @@ private:
     mutable Chunk_key _cached_key{};
     std::atomic<uint64_t> _param_revision{1}; // Bumped with `_knob_mirror`; the cache starts empty.
     auto _mirror_params() -> void;           // [main] Every parameter into `_knob_mirror`.
+    auto _start_from_user_defaults() -> void; // [main] In EffectInit: the user's default preset and window size.
     auto _on_main() const -> bool { return std::this_thread::get_id() == _main_thread; }
 
     // Coefficient staging. One Coef_segment per port; a segment is rebuilt and posted

@@ -359,6 +359,7 @@ private:
     auto _handle_user_actions(const clap_output_events_t* out_events, bool needs_resync) -> void;
     auto _queue_user_action(const edit::Action::Any& action) -> void;
     auto _load_param(uint32_t address, double knob) -> void;
+    auto _start_from_user_defaults() -> void;
 
     // This is where we handle host events from automation or flush.
     // - Kernel needs the plain value.

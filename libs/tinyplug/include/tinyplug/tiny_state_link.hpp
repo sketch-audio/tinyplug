@@ -147,17 +147,19 @@ public:
         return _side.on_snapshot(bytes, gen);
     }
 
-    auto seed(const M& value) -> void
+    // A host load replaced the document (`load`), or a new instance starts on one (`seed`). `Resend::Yes` for a
+    // processor that did not take it itself: the next flush carries the whole document.
+    enum class Resend : bool { No, Yes };
+
+    // The document is `value`, outside any undo step.
+    auto seed(const M& value, Resend resend = Resend::No) -> void
     {
-        _side.seed(value);
+        if (resend == Resend::Yes) _side.seed_and_resend(value);
+        else _side.seed(value);
         _publish();
     }
 
-    // A host load replaced the document. Folds {view -> doc} into the load's undo step, then
-    // reseeds. `Resend::Yes` for a processor that did not take the load itself: the next flush
-    // carries the whole document.
-    enum class Resend : bool { No, Yes };
-
+    // A host load: folds {view -> doc} into the load's undo step, then reseeds.
     auto load(const M& doc, Resend resend = Resend::No) -> void
     {
         if (_poll) _poll(*this); // Take a waiting snapshot now, so it cannot land on top of the load.

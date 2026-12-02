@@ -25,6 +25,7 @@ target_sources(${TINY_CORE_LIB} PRIVATE
     source/task_launcher.cpp
     source/task_manager.cpp
     source/tiny_log.cpp
+    source/user_defaults.cpp
     source/value_helper.cpp
 )
 
@@ -62,6 +63,7 @@ target_sources(${TINY_CORE_LIB} PRIVATE
     include/tiny_core/tiny_state.hpp
     include/tiny_core/tiny_utils.hpp
     include/tiny_core/tiny_work.hpp
+    include/tiny_core/user_defaults.hpp
     include/tiny_core/value_helper.hpp
     include/tiny_core/window_token.hpp
     include/tiny_core/wire.hpp

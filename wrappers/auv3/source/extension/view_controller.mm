@@ -27,6 +27,11 @@ static_assert(false, "ARC must be enabled for this file");
 
 // TODO: - Get this into the plist for AUM.
 - (CGSize)preferredContentSize {
+    // The session's size, or the default (the user's, else the editor's preferred) before one is bound.
+    if ([self.audioUnit isKindOfClass:[Auv3_AUAudioUnit class]]) {
+        const auto size = [(Auv3_AUAudioUnit*)self.audioUnit editStore]->size();
+        return CGSizeMake(size.w, size.h);
+    }
     const auto size = tiny::sizing_of<tiny::User_editor>().preferred;
     return CGSizeMake(size.w, size.h);
 }

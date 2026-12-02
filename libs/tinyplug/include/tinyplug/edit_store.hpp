@@ -101,11 +101,19 @@ public:
         // The size the session holds.
         auto get() const -> Rect_size { return _store ? _store->_size : Rect_size{}; }
 
+        // The size a window opens at when its session doesn't hold one: the user's default for new instances
+        // (`user_defaults::window_size`, read at instantiation), else the editor's preferred size.
+        auto default_size() const -> Rect_size { return _store ? _store->_default : Rect_size{}; }
+
+        // This instance's default from now on, clamped to `sizing()`: what a session without a size opens at. Doesn't
+        // move an open window (`request` does). Pair with `user_defaults::save_window_size` for new instances.
+        auto set_default(Rect_size size) const -> void { if (_store) _store->set_default_size(size); }
+
     private:
         Edit_store* _store{};
     };
 
-    explicit Edit_store(Sizing sizing) : _sizing{sizing}, _size{sizing.preferred}, _size_baseline{sizing.preferred}
+    explicit Edit_store(Sizing sizing) : _sizing{sizing}, _size{sizing.preferred}, _size_baseline{sizing.preferred}, _default{sizing.preferred}
     {
         _publish(); // A save may come before the first frame or load.
     }
@@ -147,8 +155,36 @@ public:
 
     auto sizing() const -> const Sizing& { return _sizing; }
 
-    // The size the window opens at: the session's, or the preferred one.
+    // The size the window opens at: the session's, or the default one.
     auto size() const -> Rect_size { return _size; }
+
+    // The size a session without one opens at: the editor's preferred size until this is set (at instantiation, from
+    // `user_defaults::window_size`; later, from the editor). A session that hasn't set a size follows it.
+    auto set_default_size(Rect_size size) -> void
+    {
+        _default = _sizing.clamp(size);
+        if (!_size_set) _size = _size_baseline = _default;
+    }
+
+    auto default_size() const -> Rect_size { return _default; }
+
+    // A new instance starts on the user's default preset (`user_defaults::initial_preset`): the view hears it as a
+    // preset load, outside any undo step and without counting as a host load. Before any load or frame.
+    auto seed(const Load_info& info, std::span<const double> knob_params) -> void
+    {
+        if constexpr (has_view) {
+            auto next = _view;
+            call_load_hook(next, knob_params, info);
+            _view = next;
+            _baseline = _view.undoable;
+            ++_generation;
+        }
+        else {
+            (void)info;
+            (void)knob_params;
+        }
+        _publish();
+    }
 
     // The window is this size now: a host's frame drag, or the host echoing our own request.
     auto resized(Rect_size size) -> void
@@ -170,7 +206,7 @@ public:
         if (record && record->size) resized(*record->size);
         else if (legacy_size) resized(*legacy_size);
         else if (info.kind == Load_info::Kind::Session) {
-            _size = _sizing.preferred;
+            _size = _default;
             _size_set = false;
         }
         _size_baseline = _size;
@@ -237,6 +273,7 @@ private:
 
     Rect_size _size{};
     Rect_size _size_baseline{};
+    Rect_size _default{};  // What a session without a size opens at.
     bool _size_set{};
     std::function<void(Rect_size)> _apply{};
     std::optional<Rect_size> _requested{}; // The editor's, applied at the frame's end.

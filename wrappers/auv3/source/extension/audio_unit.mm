@@ -15,6 +15,7 @@
 #include <tiny_core/relay.hpp>
 #include <tiny_core/pending_load.hpp>
 #include <tiny_platform/platform_paths.hpp>
+#include <tinyplug/user_defaults.hpp>
 #include "plug_info.hpp"
 #include "preset_list.hpp"
 
@@ -86,6 +87,7 @@ static auto presets_path() -> std::filesystem::path
     tiny::Pending_load<Auv3_pending_ptr> _pending;
     std::optional<tiny::Relay> _apply_relay;
     std::optional<tiny::Edit_store> _edit_store; // The editor's view state, window size and load count.
+    std::vector<double> _start_knobs; // What the parameters start at, in knob space: written in init, then only read.
     
     std::unique_ptr<AUProcessHelper> _processHelper;
     std::unordered_map<AUParameterAddress, AUParameterObserverToken> _observerTokens;
@@ -158,7 +160,32 @@ static auto presets_path() -> std::filesystem::path
         .interval = 0.05,
     });
 
+    [self startFromUserDefaults]; // Before the parameter tree is built and the host's first fullState.
+
     return self;
+}
+
+// A new instance starts on the user's defaults: the window size the editor asks for, and the default preset's values,
+// document and name, as though they were the plug-in's own. The values wait in `_start_knobs` until the parameter tree
+// is built (setupParameterTree), which hands them to the kernel. No undo step, and nothing told to the host. Whatever
+// the host loads afterwards replaces all of it.
+- (void)startFromUserDefaults {
+    using namespace tiny;
+
+    const auto defaults = params::make_defaults<double, User_params>(params::Space::Knob);
+    _start_knobs.assign(defaults.begin(), defaults.end());
+
+    if (const auto size = user_defaults::window_size()) _edit_store->set_default_size(*size);
+
+    const auto preset = user_defaults::initial_preset();
+    if (!preset) return;
+    preset->for_each_value([&](uint32_t address, double knob) { _start_knobs[address] = knob; });
+#if TINY_HAS_STATE
+    const auto doc = state::decode_record_or_default<models::Resolved::State>(preset->record);
+    _kernel.state().on_session_load(doc);
+    _state_link.seed(doc);
+#endif
+    _edit_store->seed(preset->info(), preset->knob_params());
 }
 
 // [any] The state-adapter model, from the parameter tree and the processor's document.
@@ -166,8 +193,11 @@ static auto presets_path() -> std::filesystem::path
     using namespace tiny;
     using namespace params;
 
-    const auto knob_defaults = params::make_defaults<double, User_params>(params::Space::Knob);
-    auto values = std::vector<double>(knob_defaults.begin(), knob_defaults.end());
+    auto values = _start_knobs; // What a parameter not in the tree yet holds.
+    if (values.size() != User_params::num_params) {
+        const auto defaults = params::make_defaults<double, User_params>(params::Space::Knob);
+        values.assign(defaults.begin(), defaults.end());
+    }
     for (AUParameter *param in _parameterTree.allParameters) {
         const auto addr = static_cast<uint32_t>(param.address);
         const auto& spec = User_params::param_spec(addr);
@@ -292,6 +322,15 @@ static auto presets_path() -> std::filesystem::path
             parameter_tree = [AUParameterTree createTreeWithChildren:@[parameter]];
         }
         
+        // The values this instance starts at (its defaults, or the user's default preset), before the callbacks
+        // exist, so setting them notifies no one.
+        for (AUParameter *param in parameter_tree.allParameters) {
+            const auto address = static_cast<uint32_t>(param.address);
+            if (address >= _start_knobs.size()) continue;
+            const auto& spec = User_params::param_spec(address);
+            param.value = static_cast<AUValue>(params::knob_to_host(_start_knobs[address], spec.semantics));
+        }
+
         // Send the Parameter default values to the Kernel before setting up the parameter callbacks, so that the defaults set in the Kernel.hpp don't propagate back to the AUParameters via GetParameter
         for (AUParameter *param in parameter_tree.allParameters) {
             _kernel.setParameter(param.address, param.value);
