@@ -59,6 +59,16 @@ from another thread during chaos, and check that a load from off main reads back
 then applied on main. Each audio block runs with an allocation trap
 armed, and the first few allocations print their stacks. Options: `--seed N`, `--seconds S`.
 
+### User defaults
+
+Every host points tinyplug's user defaults (`TINY_USER_DEFAULTS_DIR`) at an empty folder of its own for the run, so
+the user's own never reach a test. Each host checks that a new instance opens at a default window size and that a
+session's own size wins (CLAP, VST3; AUv3 asks for it through `preferredContentSize`; the AU and AAX wrappers keep no
+size a host could set, so there a session without one opens at the default). With `--default-preset FILE` (StateDemo,
+from its fixture preset) a new instance starts on that preset (values, document, the name in the view), processes
+from it, saves it like any state, and a session replaces it whole; a damaged file changes nothing. VST3 checks each
+half before the host's first sync: the controller's values equal the processor's, and the sync then moves nothing.
+
 ### Old sessions and presets
 
 Each host also loads the sessions in [fixtures/sessions](fixtures/sessions), saved by an older build, and checks
@@ -169,6 +179,12 @@ from `run_main`, serial in order, a slice stops at its budget, tasks post tasks,
 task refuses the rest. The rest of this directory needs threads and runs in the other trees; the
 nonisolated tree adds the web format's per-plug-in tests, linked (`web_split_host.mjs --link`), with
 browser pages served without COOP / COEP.
+
+## user_defaults_test.cpp
+
+`<tiny_core/user_defaults.hpp>`: the default preset and window size round trip, a damaged, wrongly shaped or
+oversized file is no default, the cache reads a new file anew, a write leaves nothing beside it, and readers see the
+old file or the new one, never part of either, while another thread replaces it.
 
 ## value_helper_test.cpp
 

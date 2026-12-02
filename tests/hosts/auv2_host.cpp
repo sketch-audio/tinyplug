@@ -436,6 +436,7 @@ public:
         _view = nullptr;
     }
     auto open() const -> bool { return _view != nullptr; }
+    auto size() const -> std::pair<int32_t, int32_t> { return tiny::hosts::view_size(_view); }
 
 private:
     tiny::hosts::Window& _window;
@@ -1071,6 +1072,119 @@ auto add_fixture_scenarios(const Bundle& bundle) -> void
     });
 }
 
+// The user's defaults (tinyplug's user_defaults): a new instance opens at the default window size and starts on the
+// default preset, a session replaces both, and a damaged file is no default at all. The AU wrapper keeps a size only
+// when its editor asks for one, which a host can't, so a session here never holds one.
+auto add_user_default_scenarios(const Bundle& bundle) -> void
+{
+    static const auto values = [](Instance& instance) {
+        auto out = std::vector<AudioUnitParameterValue>{};
+        for (const auto& p : instance.params) {
+            auto value = AudioUnitParameterValue{};
+            AudioUnitGetParameter(instance.unit, p.id, kAudioUnitScope_Global, 0, &value);
+            out.push_back(value);
+        }
+        return out;
+    };
+
+    Tests::add("user defaults: a new instance opens at the default size, and so does a session without one", [&bundle] {
+        tiny::hosts::clear_user_defaults();
+        auto window = tiny::hosts::Window{};
+        auto factory = Instance{bundle};
+        auto preferred = std::pair<int32_t, int32_t>{};
+        {
+            auto editor = Editor_session{factory, window};
+            if (!editor.open()) return;
+            preferred = editor.size();
+        }
+        const auto unsized = factory.save();
+        const auto want = std::pair{preferred.first + 37, preferred.second + 23}; // Every demo's editor grows freely.
+        tiny::hosts::write_default_window(want.first, want.second);
+        {
+            auto fresh = Instance{bundle};
+            auto editor = Editor_session{fresh, window};
+            const auto got = editor.size();
+            expect_true(got == want, std::format("a new instance opened at {}x{}, the default is {}x{}", got.first, got.second, want.first, want.second));
+        }
+        {
+            auto restored = Instance{bundle};
+            expect_true(restored.load(unsized), "restore failed");
+            tiny::hosts::pump_main(150ms);
+            auto editor = Editor_session{restored, window};
+            const auto got = editor.size();
+            expect_true(got == want, std::format("a session without a size opened at {}x{}, the default is {}x{}", got.first, got.second, want.first, want.second));
+        }
+        tiny::hosts::clear_user_defaults();
+        tiny::hosts::pump_main(20ms);
+    });
+
+    if (g_options.default_preset.empty()) return;
+
+    Tests::add("user defaults: a new instance starts on the default preset; a session replaces it; a bad file is none", [&bundle] {
+        tiny::hosts::clear_user_defaults();
+        {
+            auto factory = Instance{bundle};
+            const auto factory_state = factory.save();
+            const auto factory_values = values(factory);
+
+            const auto expected = tiny::hosts::write_default_preset(g_options.default_preset, "Start Here");
+            expect_true(expected.has_value(), "can't read the default preset fixture");
+            if (!expected) return;
+
+            auto fresh = Instance{bundle};
+            const auto started = fresh.save();
+            const auto started_values = values(fresh); // Before rendering: the engine automates.
+            expect_true(started_values != factory_values || tiny::hosts::find_record(started) != tiny::hosts::find_record(factory_state),
+                        "a new instance didn't start on the default preset");
+            if (!expected->record.empty()) {
+                expect_true(tiny::hosts::find_record(started) == expected->record, "a new instance's document isn't the default preset's");
+            }
+            expect_true(tiny::hosts::contains_text(started, expected->name), "a new instance's view didn't hear the default preset's name");
+
+            // It renders from there, and what it saves is a state like any other.
+            expect_true(fresh.initialize(48000, 512, false), "AudioUnitInitialize failed");
+            {
+                auto engine = Engine{fresh, bundle, g_options.seed};
+                engine.start();
+                for (auto t = 0; t < 10; ++t) fresh.service();
+                check_result(engine.stop(), "rendering from the default preset");
+            }
+            fresh.uninitialize();
+            {
+                auto other = Instance{bundle};
+                expect_true(other.load(started), "restore failed");
+                tiny::hosts::pump_main(150ms);
+                const auto got = values(other), had = started_values;
+                for (auto k = size_t{}; k < got.size(); ++k) {
+                    expect_true(got[k] == had[k], std::format("param {} ({}): {} after a save and restore, saved {}", other.params[k].id, other.params[k].name, got[k], had[k]));
+                }
+                expect_true(tiny::hosts::find_record(other.save()) == tiny::hosts::find_record(started), "nor its document");
+            }
+
+            // A session replaces it whole.
+            {
+                auto restored = Instance{bundle};
+                expect_true(restored.load(factory_state), "restore failed");
+                tiny::hosts::pump_main(150ms);
+                const auto saved = restored.save();
+                expect_true(values(restored) == factory_values, "a session didn't replace the default preset's values");
+                expect_true(tiny::hosts::find_record(saved) == tiny::hosts::find_record(factory_state), "nor its document");
+                expect_true(!tiny::hosts::contains_text(saved, expected->name), "nor its name");
+            }
+
+            // A file that isn't a preset is no default.
+            for (const auto* text : {"{ not json", "[1, 2, 3]", ""}) {
+                tiny::hosts::write_default_preset_text(text);
+                auto other = Instance{bundle};
+                expect_true(values(other) == factory_values && other.save() == factory_state,
+                            std::format("a default preset file holding '{}' changed a new instance", text));
+            }
+        }
+        tiny::hosts::clear_user_defaults();
+        tiny::hosts::pump_main(20ms);
+    });
+}
+
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -1091,6 +1205,7 @@ auto main(int argc, char** argv) -> int
         add_scenarios(bundle);
         add_bounce_scenarios(bundle);
         add_fixture_scenarios(bundle);
+        add_user_default_scenarios(bundle);
         return audio_bench::Tests::run_all() == 0 ? 0 : 1;
     }
     catch (const std::exception& e) {

@@ -1,5 +1,6 @@
 #include "gui.hpp"
 
+#include <cmath>
 #import <AppKit/AppKit.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <AudioUnit/AUCocoaUIView.h>
@@ -115,6 +116,13 @@ auto send_input(void* view, Random& random, int events) -> void
             }
         }
     }
+}
+
+auto view_size(void* view) -> std::pair<int32_t, int32_t>
+{
+    if (!view) return {};
+    const auto frame = ((__bridge NSView*)view).frame;
+    return {static_cast<int32_t>(std::lround(frame.size.width)), static_cast<int32_t>(std::lround(frame.size.height))};
 }
 
 auto make_au_cocoa_view(void* audio_unit) -> void*

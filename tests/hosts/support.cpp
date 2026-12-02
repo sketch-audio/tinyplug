@@ -11,6 +11,7 @@
 #include <iterator>
 #include <new>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 
 #if defined(_WIN32)
@@ -149,10 +150,130 @@ auto parse_options(int argc, char** argv) -> Options
         else if (!std::strcmp(argv[i], "--seconds") && i + 1 < argc) options.chaos_seconds = std::strtod(argv[++i], nullptr);
         else if (!std::strcmp(argv[i], "--fixtures") && i + 1 < argc) options.fixtures = argv[++i];
         else if (!std::strcmp(argv[i], "--preset") && i + 1 < argc) options.preset = argv[++i];
+        else if (!std::strcmp(argv[i], "--default-preset") && i + 1 < argc) options.default_preset = argv[++i];
         else if (!std::strcmp(argv[i], "--write-fixtures")) options.write_fixtures = true;
         else options.bundle = argv[i];
     }
+    isolate_user_defaults();
     return options;
+}
+
+// MARK: - user defaults
+
+namespace {
+
+// The run's folder, removed when the process exits normally.
+struct Defaults_dir {
+    std::filesystem::path path{};
+    ~Defaults_dir()
+    {
+        if (path.empty()) return;
+        auto ec = std::error_code{};
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+auto defaults_dir() -> Defaults_dir&
+{
+    static auto dir = Defaults_dir{};
+    return dir;
+}
+
+auto write_text(const std::filesystem::path& path, const std::string& text) -> void
+{
+    auto file = std::ofstream{path, std::ios::binary | std::ios::trunc};
+    file << text;
+    if (!file) throw std::runtime_error("can't write " + path.string());
+}
+
+// Standard alphabet, padding optional; nothing for anything else.
+auto decode_base64(const std::string& text) -> std::vector<uint8_t>
+{
+    static constexpr auto alphabet = std::string_view{"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"};
+    auto out = std::vector<uint8_t>{};
+    auto bits = uint32_t{};
+    auto count = 0;
+    for (const auto c : text) {
+        if (c == '=') break;
+        const auto at = alphabet.find(c);
+        if (at == std::string_view::npos) return {};
+        bits = (bits << 6) | static_cast<uint32_t>(at);
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            out.push_back(static_cast<uint8_t>((bits >> count) & 0xff));
+        }
+    }
+    return out;
+}
+
+// The string value of a top-level `"key": "..."` in a preset's JSON; enough for the fixtures, which have no escapes.
+auto string_value(const std::string& json, const std::string& key) -> std::string
+{
+    const auto quoted = "\"" + key + "\"";
+    const auto at = json.find(quoted);
+    if (at == std::string::npos) return {};
+    const auto open = json.find('"', json.find(':', at + quoted.size()));
+    if (open == std::string::npos) return {};
+    const auto close = json.find('"', open + 1);
+    if (close == std::string::npos) return {};
+    return json.substr(open + 1, close - open - 1);
+}
+
+} // namespace
+
+auto isolate_user_defaults() -> void
+{
+    auto& dir = defaults_dir();
+    if (!dir.path.empty()) return;
+#if defined(_WIN32)
+    const auto id = std::to_string(GetCurrentProcessId());
+#else
+    const auto id = std::to_string(getpid());
+#endif
+    dir.path = std::filesystem::temp_directory_path() / ("tiny_host_defaults_" + id);
+    std::filesystem::remove_all(dir.path);
+    std::filesystem::create_directories(dir.path);
+#if defined(_WIN32)
+    _putenv_s("TINY_USER_DEFAULTS_DIR", dir.path.string().c_str());
+#else
+    setenv("TINY_USER_DEFAULTS_DIR", dir.path.c_str(), 1);
+#endif
+}
+
+auto user_defaults_dir() -> std::filesystem::path
+{
+    return defaults_dir().path;
+}
+
+auto write_default_preset(const std::filesystem::path& file, const std::string& name) -> std::optional<Default_preset>
+{
+    const auto bytes = read_file(file);
+    if (!bytes) return std::nullopt;
+    auto json = std::string{bytes->begin(), bytes->end()};
+    const auto brace = json.find('{');
+    if (brace == std::string::npos) return std::nullopt;
+    json.insert(brace + 1, "\n    \"name\": \"" + name + "\",");
+    write_text(user_defaults_dir() / "default_preset.json", json);
+    return Default_preset{.name = name, .record = decode_base64(string_value(json, "state"))};
+}
+
+auto write_default_preset_text(const std::string& text) -> void
+{
+    write_text(user_defaults_dir() / "default_preset.json", text);
+}
+
+auto write_default_window(int32_t width, int32_t height) -> void
+{
+    write_text(user_defaults_dir() / "default_window.json",
+               "{\"width\": " + std::to_string(width) + ", \"height\": " + std::to_string(height) + "}");
+}
+
+auto clear_user_defaults() -> void
+{
+    auto ec = std::error_code{};
+    std::filesystem::remove(user_defaults_dir() / "default_preset.json", ec);
+    std::filesystem::remove(user_defaults_dir() / "default_window.json", ec);
 }
 
 // MARK: - session fixtures

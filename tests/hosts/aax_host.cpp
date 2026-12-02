@@ -691,6 +691,14 @@ public:
         tiny::hosts::pump_main(8ms);
     }
 
+    // The size the view opened at, as Pro Tools asks for it.
+    auto size() const -> std::pair<int32_t, int32_t>
+    {
+        auto point = AAX_Point{};
+        _gui->GetViewSize(&point);
+        return {static_cast<int32_t>(std::lround(point.horz)), static_cast<int32_t>(std::lround(point.vert))};
+    }
+
 private:
     Instance& _instance;
     tiny::hosts::Window& _window;
@@ -1087,6 +1095,121 @@ auto add_fixture_scenarios() -> void
     });
 }
 
+// MARK: - user defaults
+
+auto values(Instance& instance) -> std::vector<double>
+{
+    auto count = int32_t{};
+    instance.params->GetNumberOfParameters(&count);
+    auto out = std::vector<double>{};
+    for (auto i = uint32_t{}; i < static_cast<uint32_t>(count); ++i) {
+        auto value = double{};
+        instance.params->GetParameterNormalizedValue(param_id(instance, i).CString(), &value);
+        out.push_back(value);
+    }
+    return out;
+}
+
+// The user's defaults (tinyplug's user_defaults): a new instance opens at the default window size and starts on the
+// default preset, the algorithm with it; a session replaces both; a damaged file is no default at all. (AAX keeps a
+// size only when the editor asks for one, so a session here never holds one.)
+auto add_user_default_scenarios() -> void
+{
+    Tests::add("user defaults: a new instance opens at the default size, and so does a session without one", [] {
+        auto violations = Violations{};
+        {
+            tiny::hosts::clear_user_defaults();
+            auto window = tiny::hosts::Window{};
+            auto factory = Instance{violations};
+            auto preferred = std::pair<int32_t, int32_t>{};
+            {
+                auto editor = Editor_session{factory, window};
+                preferred = editor.size();
+            }
+            const auto unsized = factory.save_chunk();
+            const auto want = std::pair{preferred.first + 37, preferred.second + 23}; // Every demo's editor grows freely.
+            tiny::hosts::write_default_window(want.first, want.second);
+            {
+                auto fresh = Instance{violations};
+                auto editor = Editor_session{fresh, window};
+                const auto got = editor.size();
+                expect_true(got == want, std::format("a new instance opened at {}x{}, the default is {}x{}", got.first, got.second, want.first, want.second));
+            }
+            {
+                auto restored = Instance{violations};
+                expect_true(restored.load_chunk(unsized), "SetChunk failed");
+                restored.service();
+                auto editor = Editor_session{restored, window};
+                const auto got = editor.size();
+                expect_true(got == want, std::format("a session without a size opened at {}x{}, the default is {}x{}", got.first, got.second, want.first, want.second));
+            }
+            tiny::hosts::clear_user_defaults();
+        }
+        tiny::hosts::pump_main(20ms);
+        check_clean(violations, "user defaults");
+    });
+
+    if (g_options.default_preset.empty()) return;
+
+    Tests::add("user defaults: a new instance starts on the default preset; a session replaces it; a bad file is none", [] {
+        auto violations = Violations{};
+        {
+            tiny::hosts::clear_user_defaults();
+            auto factory = Instance{violations};
+            const auto factory_chunk = factory.save_chunk();
+            const auto factory_values = values(factory);
+
+            const auto expected = tiny::hosts::write_default_preset(g_options.default_preset, "Start Here");
+            expect_true(expected.has_value(), "can't read the default preset fixture");
+            if (!expected) return;
+
+            auto fresh = Instance{violations};
+            const auto started = fresh.save_chunk();
+            expect_true(values(fresh) != factory_values || chunk_record(started) != chunk_record(factory_chunk),
+                        "a new instance didn't start on the default preset");
+            if (!expected->record.empty()) {
+                expect_true(chunk_record(started) == expected->record, "a new instance's document isn't the default preset's");
+            }
+            expect_true(tiny::hosts::contains_text(chunk_edit_record(started), expected->name), "a new instance's view didn't hear the default preset's name");
+            expect_true(fresh.compare_chunk(started), "the chunk a new instance saves must compare equal");
+
+            // The algorithm renders from there, Direct Data running, across a reset.
+            fresh.start_direct_data(g_options.seed);
+            fresh.start_audio(g_options.seed);
+            for (auto t = 0; t < 20; ++t) fresh.service();
+            check_result(fresh.stop_audio(), "rendering from the default preset");
+            fresh.reset_instance();
+            fresh.start_audio(g_options.seed + 1);
+            for (auto t = 0; t < 20; ++t) fresh.service();
+            check_result(fresh.stop_audio(), "rendering from the default preset after a reset");
+            fresh.stop_direct_data();
+            fresh.service();
+
+            // A session replaces it whole.
+            {
+                auto restored = Instance{violations};
+                expect_true(restored.load_chunk(factory_chunk), "SetChunk failed");
+                restored.service();
+                const auto saved = restored.save_chunk();
+                expect_true(values(restored) == factory_values, "a session didn't replace the default preset's values");
+                expect_true(chunk_record(saved) == chunk_record(factory_chunk), "nor its document");
+                expect_true(!tiny::hosts::contains_text(chunk_edit_record(saved), expected->name), "nor its name");
+            }
+
+            // A file that isn't a preset is no default.
+            for (const auto* text : {"{ not json", "[1, 2, 3]", ""}) {
+                tiny::hosts::write_default_preset_text(text);
+                auto other = Instance{violations};
+                expect_true(values(other) == factory_values && chunk_data(other.save_chunk()) == chunk_data(factory_chunk),
+                            std::format("a default preset file holding '{}' changed a new instance", text));
+            }
+            tiny::hosts::clear_user_defaults();
+        }
+        tiny::hosts::pump_main(20ms);
+        check_clean(violations, "user defaults");
+    });
+}
+
 // MARK: - exported presets
 
 // A .tfx from tools/presets' exporter, as Pro Tools hands it to SetChunk: the file's header is
@@ -1165,5 +1288,6 @@ auto main(int argc, char** argv) -> int
     }
     add_scenarios();
     add_fixture_scenarios();
+    add_user_default_scenarios();
     return audio_bench::Tests::run_all() == 0 ? 0 : 1;
 }

@@ -247,7 +247,9 @@ struct Output_param { ParamID id{}; ParamValue value{}; };
 class Instance {
 public:
 
-    Instance(const Bundle& bundle, Violations& violations)
+    // `first_sync`: the host's first `getState` -> `setComponentState`, which every host makes and the user-defaults
+    // scenario holds back, to see what each half started with on its own.
+    Instance(const Bundle& bundle, Violations& violations, bool first_sync = true)
         : _violations{violations}
     {
         host = owned(new HostApplication{});
@@ -278,12 +280,7 @@ public:
             _to_component->connect(component_cp);
         }
 
-        // The host's first sync: the controller learns the processor's state.
-        auto state = Trickle_stream{nullptr, 0};
-        if (component->getState(&state) == kResultOk) {
-            state.seek(0, IBStream::kIBSeekSet, nullptr);
-            controller->setComponentState(&state);
-        }
+        if (first_sync) this->first_sync();
 
         for (auto i = 0; i < controller->getParameterCount(); ++i) {
             auto info = ParameterInfo{};
@@ -311,6 +308,16 @@ public:
 
     Instance(const Instance&) = delete;
     auto operator=(const Instance&) -> Instance& = delete;
+
+    // The host's first sync: the controller learns the processor's state.
+    auto first_sync() -> void
+    {
+        auto state = Trickle_stream{nullptr, 0};
+        if (component->getState(&state) == kResultOk) {
+            state.seek(0, IBStream::kIBSeekSet, nullptr);
+            controller->setComponentState(&state);
+        }
+    }
 
     auto setup(double rate, int32 max_block, bool offline) -> void
     {
@@ -596,6 +603,15 @@ public:
     {
         if (_ns_view) tiny::hosts::send_input(_ns_view, random, 3);
         tiny::hosts::pump_main(8ms);
+    }
+
+    // `w`×`h` as the view would take it.
+    auto constrain(int32 w, int32 h) -> std::pair<int32_t, int32_t>
+    {
+        if (!_view) return {};
+        auto rect = ViewRect{0, 0, w, h};
+        _view->checkSizeConstraint(&rect);
+        return {rect.getWidth(), rect.getHeight()};
     }
 
     // The view's size, after resizing it to `w`×`h` when given, as a host's frame drag does.
@@ -1203,6 +1219,156 @@ auto add_fixture_scenarios(const Bundle& bundle) -> void
     });
 }
 
+// MARK: - user defaults
+
+// The values a processor chunk holds, by address: after its 4-word header and count, one float each.
+auto chunk_values(const std::vector<char>& chunk) -> std::vector<float>
+{
+    constexpr auto header = sizeof(uint32_t) * 4;
+    if (chunk.size() < header) return {};
+    auto count = uint32_t{};
+    std::memcpy(&count, chunk.data() + header - sizeof(uint32_t), sizeof count);
+    if (chunk.size() < header + size_t{count} * sizeof(float)) return {};
+    auto out = std::vector<float>(count);
+    std::memcpy(out.data(), chunk.data() + header, out.size() * sizeof(float));
+    return out;
+}
+
+// The user's defaults (tinyplug's user_defaults): a new instance opens at the default window size and starts on the
+// default preset, both halves on their own before the host's first sync; a session replaces both; a damaged file is no
+// default at all.
+auto add_user_default_scenarios(const Bundle& bundle) -> void
+{
+    static const auto values = [](Instance& instance) {
+        auto out = std::vector<double>{};
+        for (const auto& p : instance.params) if (persisted(p)) out.push_back(instance.controller->getParamNormalized(p.id));
+        return out;
+    };
+
+    Tests::add("user defaults: a new instance opens at the default size, a session's own size wins", [&bundle] {
+        auto violations = Violations{};
+        {
+            tiny::hosts::clear_user_defaults();
+            auto window = tiny::hosts::Window{};
+            auto random = Random{g_options.seed};
+            auto factory = Instance{bundle, violations};
+            auto preferred = std::pair<int32_t, int32_t>{}, want = std::pair<int32_t, int32_t>{}, own = std::pair<int32_t, int32_t>{};
+            {
+                auto editor = Editor_session{factory, window, violations};
+                preferred = editor.size();
+                if (preferred.first == 0) return; // No editor.
+                want = editor.constrain(preferred.first + 37, preferred.second + 23);
+            }
+            const auto unsized = std::pair{factory.save_component(random), factory.save_controller(random)};
+            {
+                auto editor = Editor_session{factory, window, violations};
+                own = editor.constrain(preferred.first + 11, preferred.second + 7);
+                own = editor.size(own.first, own.second);
+            }
+            const auto sized = std::pair{factory.save_component(random), factory.save_controller(random)};
+
+            tiny::hosts::write_default_window(preferred.first + 37, preferred.second + 23);
+            {
+                auto fresh = Instance{bundle, violations};
+                auto editor = Editor_session{fresh, window, violations};
+                const auto got = editor.size();
+                expect_true(got == want, std::format("a new instance opened at {}x{}, the default is {}x{}", got.first, got.second, want.first, want.second));
+            }
+            {
+                auto restored = Instance{bundle, violations};
+                expect_true(restored.load(sized.first, sized.second, random), "load failed");
+                auto editor = Editor_session{restored, window, violations};
+                const auto got = editor.size();
+                expect_true(got == own, std::format("a session saved at {}x{} opened at {}x{}", own.first, own.second, got.first, got.second));
+            }
+            {
+                auto restored = Instance{bundle, violations};
+                expect_true(restored.load(unsized.first, unsized.second, random), "load failed");
+                auto editor = Editor_session{restored, window, violations};
+                const auto got = editor.size();
+                expect_true(got == want, std::format("a session without a size opened at {}x{}, the default is {}x{}", got.first, got.second, want.first, want.second));
+            }
+            tiny::hosts::clear_user_defaults();
+        }
+        tiny::hosts::pump_main(20ms);
+        check_clean(violations, "user defaults");
+    });
+
+    if (g_options.default_preset.empty()) return;
+
+    Tests::add("user defaults: both halves start on the default preset on their own; a session replaces it; a bad file is none", [&bundle] {
+        auto violations = Violations{};
+        {
+            tiny::hosts::clear_user_defaults();
+            auto random = Random{g_options.seed};
+            auto factory = Instance{bundle, violations};
+            const auto factory_comp = factory.save_component(random);
+            const auto factory_ctrl = factory.save_controller(random);
+            const auto factory_values = values(factory);
+
+            const auto expected = tiny::hosts::write_default_preset(g_options.default_preset, "Start Here");
+            expect_true(expected.has_value(), "can't read the default preset fixture");
+            if (!expected) return;
+
+            // Each half on its own, before the host's first sync: they agree, and they're the preset.
+            auto fresh = Instance{bundle, violations, false};
+            const auto comp = fresh.save_component(random);
+            const auto chunk = chunk_values(comp);
+            for (const auto& p : fresh.params) {
+                if (!persisted(p) || p.id >= chunk.size()) continue;
+                const auto controller = fresh.controller->getParamNormalized(p.id);
+                expect_true(std::abs(controller - static_cast<double>(chunk[p.id])) <= 1e-6,
+                            std::format("param {}: the controller started at {}, the processor at {}", p.id, controller, chunk[p.id]));
+            }
+            const auto started = values(fresh);
+            expect_true(started != factory_values || tiny::hosts::find_record(to_bytes(comp)) != tiny::hosts::find_record(to_bytes(factory_comp)),
+                        "a new instance didn't start on the default preset");
+            if (!expected->record.empty()) {
+                expect_true(tiny::hosts::find_record(to_bytes(comp)) == expected->record, "the processor's document isn't the default preset's");
+            }
+            const auto ctrl = to_bytes(fresh.save_controller(random));
+            expect_true(tiny::hosts::contains_text(ctrl, expected->name), "the controller's view didn't hear the default preset's name");
+
+            // The host's first sync moves nothing.
+            fresh.first_sync();
+            fresh.service();
+            expect_true(values(fresh) == started, "the first sync moved a value");
+            expect_true(tiny::hosts::contains_text(to_bytes(fresh.save_controller(random)), expected->name), "the first sync lost the name");
+
+            // It processes from there.
+            activate(fresh, 48000, 512, false);
+            {
+                auto engine = Engine{fresh, g_options.seed};
+                engine.start();
+                for (auto t = 0; t < 10; ++t) fresh.service();
+                check_result(engine.stop(), "processing from the default preset");
+            }
+            deactivate(fresh);
+
+            // A session replaces it whole.
+            {
+                auto restored = Instance{bundle, violations};
+                expect_true(restored.load(factory_comp, factory_ctrl, random), "load failed");
+                restored.service();
+                expect_true(values(restored) == factory_values, "a session didn't replace the default preset's values");
+                expect_true(tiny::hosts::find_record(to_bytes(restored.save_component(random))) == tiny::hosts::find_record(to_bytes(factory_comp)), "nor its document");
+                expect_true(!tiny::hosts::contains_text(to_bytes(restored.save_controller(random)), expected->name), "nor its name");
+            }
+
+            // A file that isn't a preset is no default.
+            for (const auto* text : {"{ not json", "[1, 2, 3]", ""}) {
+                tiny::hosts::write_default_preset_text(text);
+                auto other = Instance{bundle, violations};
+                expect_true(values(other) == factory_values && other.save_component(random) == factory_comp,
+                            std::format("a default preset file holding '{}' changed a new instance", text));
+            }
+            tiny::hosts::clear_user_defaults();
+        }
+        tiny::hosts::pump_main(20ms);
+        check_clean(violations, "user defaults");
+    });
+}
+
 // MARK: - exported presets
 
 // A .vstpreset's component and controller chunks. The SDK's layout: 'VST3', a version, a 32-byte class
@@ -1297,6 +1463,7 @@ auto main(int argc, char** argv) -> int
         add_scenarios(bundle);
         add_bounce_scenarios(bundle);
         add_fixture_scenarios(bundle);
+        add_user_default_scenarios(bundle);
         return audio_bench::Tests::run_all() == 0 ? 0 : 1;
     }
     catch (const std::exception& e) {

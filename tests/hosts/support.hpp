@@ -48,15 +48,38 @@ auto bundle_name(const std::string& path) -> std::string;
 // One seed per run, printed, taken from --seed when given. `--fixtures DIR` checks the sessions saved
 // there; `--write-fixtures` saves them instead, from whatever build is running. `--preset FILE` loads
 // one exported native preset and checks it against DIR/<stem>.<format>.expect, and nothing else.
+// `--default-preset FILE` is a preset JSON the user-defaults scenario makes the default.
 struct Options {
     uint32_t seed{1};
     double chaos_seconds{2};
     std::string bundle{};
     std::string fixtures{};
     std::string preset{};
+    std::string default_preset{};
     bool write_fixtures{};
 };
+// Also points the plug-in's user defaults at a folder of this run's own (isolate_user_defaults).
 auto parse_options(int argc, char** argv) -> Options;
+
+// MARK: - user defaults
+
+// tinyplug's user defaults (the preset and window size every new instance starts with) live in a per-user folder.
+// Each host points them at an empty folder of its own for the run, through `TINY_USER_DEFAULTS_DIR`, before any
+// instance exists: the user's own defaults never reach a test, and a test never writes them. Removed at exit.
+auto isolate_user_defaults() -> void;
+auto user_defaults_dir() -> std::filesystem::path;
+
+// What a default preset written from a fixture must give a new instance.
+struct Default_preset {
+    std::string name{};           // The name it was given: a view that keeps a preset's name saves it.
+    std::vector<uint8_t> record{}; // Its document record, decoded; empty when it has none.
+};
+
+// Make the preset JSON in `file` the default, under `name` (added as its "name"). None if `file` can't be read.
+auto write_default_preset(const std::filesystem::path& file, const std::string& name) -> std::optional<Default_preset>;
+auto write_default_preset_text(const std::string& text) -> void; // Anything at all, for a damaged file.
+auto write_default_window(int32_t width, int32_t height) -> void;
+auto clear_user_defaults() -> void;
 
 // MARK: - session fixtures
 

@@ -63,6 +63,13 @@ auto Window::editor_view() const -> void* { return GetWindow(hwnd(_window), GW_C
 auto Window::add(void* view) -> void { SetParent(hwnd(view), hwnd(_window)); }
 auto Window::remove(void* view) -> void { SetParent(hwnd(view), nullptr); }
 
+auto view_size(void* view) -> std::pair<int32_t, int32_t>
+{
+    auto rect = RECT{};
+    if (!view || !GetClientRect(hwnd(view), &rect)) return {};
+    return {static_cast<int32_t>(rect.right - rect.left), static_cast<int32_t>(rect.bottom - rect.top)};
+}
+
 namespace {
 
 // Straight to the deepest child under `at` (client coordinates of `root`), with coordinates made

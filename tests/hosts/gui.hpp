@@ -30,6 +30,9 @@ private:
 // Random clicks, drags, double and right clicks, moves and scrolls over `view`, each through its window.
 auto send_input(void* view, Random& random, int events) -> void;
 
+// A view's size in points (an NSView's frame, an HWND's client area): the size an editor opened at.
+auto view_size(void* view) -> std::pair<int32_t, int32_t>;
+
 // AUv2: the unit's Cocoa view (kAudioUnitProperty_CocoaUI), retained; release with release_view.
 auto make_au_cocoa_view(void* audio_unit) -> void*;
 auto release_view(void* view) -> void;
