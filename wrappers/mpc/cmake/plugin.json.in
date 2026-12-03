@@ -1,0 +1,13 @@
+{
+    "name": "@TINY_PLUGIN_NAME@",
+    "manufacturer": "@TINY_COMPANY_NAME@",
+    "version": "@TINY_VERSION_STRING@",
+    "format": "vst2",
+    "kind": "@MPC_KIND@",
+    "uid": "@MPC_UID@",
+    "category": "@MPC_CATEGORY@",
+    "numInputs": @MPC_INPUTS@,
+    "numOutputs": 2,
+    "file32": "VST/@MPC_SLUG@-arm32.so",
+    "file64": "VST/@MPC_SLUG@-arm64.so"
+}

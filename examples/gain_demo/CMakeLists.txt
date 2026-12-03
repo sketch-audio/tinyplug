@@ -80,6 +80,7 @@ make_aax_plugin(${PLUGIN_TARGET})
 make_auv2_plugin(${PLUGIN_TARGET}) # Skips build if not Apple.
 make_auv3_plugin(${PLUGIN_TARGET})
 make_clap_plugin(${PLUGIN_TARGET})
+make_mpc_plugin(${PLUGIN_TARGET}) # A host_sim .dylib on macOS; the .so in the mpc-* trees.
 make_vst3_plugin(${PLUGIN_TARGET})
 make_web_plugin(${PLUGIN_TARGET})
 # ---
