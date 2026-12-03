@@ -454,6 +454,28 @@ bool Plugin::enableDraftExtensions() const noexcept
     return false;
 }
 
+// MARK: - remote controls
+
+uint32_t Plugin::remoteControlsPageCount() noexcept
+{
+    return static_cast<uint32_t>(User_surface::clap_pages().size());
+}
+
+bool Plugin::remoteControlsPageGet(uint32_t pageIndex, clap_remote_controls_page* page) noexcept
+{
+    const auto& pages = User_surface::clap_pages();
+    if (!page || pageIndex >= pages.size()) return false;
+    const auto& from = pages[pageIndex];
+    *page = {};
+    std::snprintf(page->section_name, CLAP_NAME_SIZE, "%s", from.section.c_str());
+    std::snprintf(page->page_name, CLAP_NAME_SIZE, "%s", from.name.c_str());
+    page->page_id = pageIndex;
+    for (auto k = size_t{}; k < CLAP_REMOTE_CONTROLS_COUNT; ++k) {
+        page->param_ids[k] = k < from.cells.size() && from.cells[k] ? clap_id{*from.cells[k]} : CLAP_INVALID_ID;
+    }
+    return true;
+}
+
 // MARK: - save state
 
 bool Plugin::stateSave(const clap_ostream* stream) noexcept

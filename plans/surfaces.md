@@ -1,6 +1,7 @@
 # Plan: Targets, Tiers and Surfaces (control surfaces, NKS, the MPC format)
 
-> Status: **design, nothing built.** Written 2026-12-03 from a research session (monorobot). Three pieces, one
+> Status: **Groups + Ranking landed (2026-12-03), with CLAP remote controls and the AU overview.** See "Landed" and
+> "Decision: build-time emitters" below; Roles, Tier, Pins, skins, AAX and NKS are still design. Written 2026-12-03 from a research session (monorobot). Three pieces, one
 > vocabulary: a compile-time **Tier** (how a build computes), a declarative **Surface** (what a user's hands and a
 > host's generic views reach), and a new **MPC** format that needs both. Depends on
 > [headless-plugin.md](headless-plugin.md) (step one) and the Linux core of [linux-feasibility.md](linux-feasibility.md).
@@ -9,6 +10,41 @@
 > Phasing agreed 2026-12-03: MPC first (mpc.md P0–P2), then Groups + Ranking with CLAP remote controls, the AU
 > overview and the MPC's knobs / Program Mode Q-Links; VST3 function names dropped; Roles, Tier, Pins, skins, AAX and
 > NKS later.
+
+## Landed (2026-12-03)
+
+- **Model:** `<tiny_core/surface.hpp>` (+ `source/surface.cpp`), namespace `tiny::surface`: `Param` (any `Address`
+  enum, so a deleted one fails to compile), `Group`, `Spec{groups, ranking}`, `Shape{lines, per_line, max_pages,
+  direction}`, `Page{name, section, rows, cols, cells}`; `flow`, `overview`, `from_tree`, `validate`, `preview`;
+  `shapes::clap_remote` (1×8) and `shapes::mpc_qlinks` (4×4 by columns). Tests: `tests/surface_test.cpp`, the
+  Doctor Vibe groups among them.
+- **Discovery:** optional `source/models/surface.hpp` declaring `models::Surface` with `static auto build() ->
+  surface::Spec` (generated `TINY_HAS_SURFACE`, `has_surface`). `User_surface = surface::Infos<...>` always exists:
+  without a model it is `from_tree` (one group per tree group holding host-visible parameters, the root's "Main").
+  An invalid model is printed, replaced by the tree's, and fails the contract checks; it never reaches a host.
+- **Emitters:** CLAP `remote-controls` (pages of 8 from the flow, page and section names from the groups, blanks
+  `CLAP_INVALID_ID`); AUv2 `kAudioUnitProperty_ParametersForOverview` (everything, best first: ausdk hands the host
+  its prefix); AUv3 `parametersForOverviewWithCount:`. Overview = the ranking, then the flow's order.
+- **Checks:** `<Base>_contract_checks` checks the surface is valid; `--surface` prints the CLAP pages, the Q-Links
+  grid and the overview. The CLAP and AUv2 fake hosts check every id is a parameter (and the AUv2 prefix).
+- **Example:** SineSynth's `models/surface.hpp` (Envelope, Voice; ranked Level, Attack, Release, Vibrato).
+- **Not yet:** the `overview(count)` and `layout(kind, shape)` hooks (the default is a prefix, which is all AUv2 can
+  express anyway); the AUv3 fake host doesn't query the overview; compound cells (rule 5).
+
+## Decision: build-time emitters (open, 2026-12-03)
+
+The MPC's `knobs` / `shiftKnobs` (plugin.json) and `Q-Links.json` are files, written while packaging, but the
+`mpc-*` trees are cross-compiled and can't run the plug-in's code to ask its surface. Options:
+
+1. **Checked-in export** *(recommended)*: `<Base>_contract_checks --write-surface` writes `surface/surface.json`
+   (and the ASCII preview) beside the plug-in, as `presets/out` holds exported presets; `make_mpc_plugin` reads it
+   with `string(JSON)` at configure; the contract checks fail when it's stale. A diff in review; also AAX's and NKS's
+   input later.
+2. **The native tree assembles the folder**: the macOS tree's tool writes plugin.json and the skins into
+   `TINY_MPC_OUTPUT_DIR`; the cross trees only drop the `.so`. No checked-in file, but a device build needs a desktop
+   build first.
+3. **A host-compiled tool inside the cross tree** (Zig targeting the build machine): self-contained, but a second
+   toolchain per tree for little gain.
 
 ## Why
 

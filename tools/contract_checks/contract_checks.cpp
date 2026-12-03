@@ -1,7 +1,7 @@
 // A plug-in's contract checks: what the framework requires of a plug-in, checked on its processor and
 // models alone, no host. Built per plug-in by `make_contract_checks`; exits non-zero on any failure.
 //
-//     <Base>_contract_checks [--seed N]
+//     <Base>_contract_checks [--seed N] [--surface]
 //
 // Add a check here, as a function returning what broke; see README.md for the ones planned.
 
@@ -68,15 +68,32 @@ auto check_restart(std::uint32_t seed) -> void
     }
 }
 
+// The surface: valid, and what each grid gets (`--surface` prints them, for a checked-in diff or a user).
+auto check_surface(bool print) -> void
+{
+    const auto& problem = User_surface::problem();
+    check("surface: valid", problem.empty() ? std::nullopt : std::optional{problem});
+    if (!print) return;
+    const auto& specs = User_params::param_specs();
+    std::printf("\nCLAP remote controls (pages of 8):\n%s", surface::preview(User_surface::clap_pages(), specs).c_str());
+    std::printf("\nMPC Q-Links (4 by 4, by columns):\n%s", surface::preview(User_surface::pages(surface::shapes::mpc_qlinks), specs).c_str());
+    std::printf("\nOverview, best first:");
+    for (const auto address : surface::overview(User_surface::spec(), num_params)) std::printf(" %s;", User_params::param_spec(address).name.c_str());
+    std::printf("\n\n");
+}
+
 } // namespace
 
 auto main(int argc, char** argv) -> int
 {
     auto seed = std::uint32_t{1};
-    for (auto i = 1; i + 1 < argc; ++i) {
-        if (std::strcmp(argv[i], "--seed") == 0) seed = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
+    auto print_surface = false;
+    for (auto i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) seed = static_cast<std::uint32_t>(std::strtoul(argv[i + 1], nullptr, 10));
+        if (std::strcmp(argv[i], "--surface") == 0) print_surface = true;
     }
     std::printf("%s contract checks, seed %u\n", Plug_info::plugin_name, seed);
+    check_surface(print_surface);
     check_restart(seed);
     std::printf("%s\n", failures == 0 ? "All checks passed." : std::format("{} checks failed.", failures).c_str());
     return failures == 0 ? 0 : 1;

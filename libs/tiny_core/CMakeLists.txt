@@ -22,6 +22,7 @@ target_sources(${TINY_CORE_LIB} PRIVATE
     source/relay.cpp
     source/serial_queue.cpp
     source/state_adapter.cpp
+    source/surface.cpp
     source/task_launcher.cpp
     source/task_manager.cpp
     source/tiny_log.cpp

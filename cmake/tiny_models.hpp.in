@@ -24,6 +24,9 @@
 @TINY_VIEW_INCLUDE@
 #define TINY_HAS_VIEW @TINY_HAS_VIEW@
 
+@TINY_SURFACE_INCLUDE@
+#define TINY_HAS_SURFACE @TINY_HAS_SURFACE@
+
 // What the plug-in carries, from TINY_PLUGIN_WANTS_NOTES. Not models: CMake declarations.
 #define TINY_HAS_NOTES_IN @TINY_HAS_NOTES_IN@
 #define TINY_HAS_NOTES_OUT @TINY_HAS_NOTES_OUT@
@@ -38,6 +41,7 @@ struct Resolved {
     using State = @TINY_STATE_TYPE@;
     using Work = @TINY_WORK_TYPE@;
     using View = @TINY_VIEW_TYPE@;
+    using Surface = @TINY_SURFACE_TYPE@; // surface::None: the parameter tree's.
 };
 
 } // namespace tiny::models
@@ -50,6 +54,7 @@ static_assert(blocks::Model<models::Resolved::Blocks>, "models::Blocks must sati
 static_assert(state::Model<models::Resolved::State>, "models::State must satisfy state::Model.");
 static_assert(work::Model<models::Resolved::Work>, "models::Work must satisfy work::Model.");
 static_assert(view::Model<models::Resolved::View>, "models::View must satisfy view::Model.");
+static_assert(surface::Model<models::Resolved::Surface> || std::same_as<models::Resolved::Surface, surface::None>, "models::Surface must satisfy surface::Model.");
 
 using User_params = params::Infos<models::Resolved::Params>;
 using User_meters = meters::Infos<models::Resolved::Meters>;
@@ -57,6 +62,7 @@ using User_blocks = blocks::Infos<models::Resolved::Blocks>;
 using User_state = models::Resolved::State;
 using User_work = models::Resolved::Work;
 using User_view = models::Resolved::View;
+using User_surface = surface::Infos<models::Resolved::Surface, User_params>;
 
 inline constexpr bool has_params = TINY_HAS_PARAMS;
 inline constexpr bool has_meters = TINY_HAS_METERS;
@@ -64,6 +70,7 @@ inline constexpr bool has_blocks = TINY_HAS_BLOCKS;
 inline constexpr bool has_state = TINY_HAS_STATE;
 inline constexpr bool has_work = TINY_HAS_WORK;
 inline constexpr bool has_view = TINY_HAS_VIEW;
+inline constexpr bool has_surface = TINY_HAS_SURFACE; // A declared one; every plug-in has User_surface.
 inline constexpr bool has_notes_in = TINY_HAS_NOTES_IN;
 inline constexpr bool has_notes_out = TINY_HAS_NOTES_OUT;
 inline constexpr bool has_note_expression = TINY_HAS_NOTE_EXPRESSION;

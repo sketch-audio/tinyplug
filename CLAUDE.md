@@ -296,13 +296,18 @@ live alongside each interface: `process::Interface`, and a `concept Model` per m
   `MIDIEvent` and the MIDI output callback (factory by kind), AUv3 render events and
   `MIDIOutputEventBlock`, AAX MIDI nodes with the algorithm slicing at packet timestamps and
   editor notes on the inbound ring.
+- **`surface::Model`** ([surface.hpp](libs/tiny_core/include/tiny_core/surface.hpp)) — optional
+  `models/surface.hpp`: ordered `groups` and a `ranking`, typed on `Address`. `User_surface` always exists (without a
+  model, the tree's groups): `flow` pours groups into a `Shape` (a group starts a line, never straddles a page it fits
+  on), `overview(n)` is the ranking then the flow. CLAP remote controls and the AU overview read it; `--surface` on
+  the contract checks prints every grid. Design and what's left: [surfaces.md](plans/surfaces.md).
 - **`work::Model`** ([tiny_work.hpp](libs/tiny_core/include/tiny_core/tiny_work.hpp)) — the
   worker's four channel variants plus tuning, declared as `models::Work` in
   `models/work.hpp`. Optional, and paired with `worker.hpp` (the `work::Worker` class).
 
 ## Model layer
 
-A plug-in declares models in `source/models/{params,meters,blocks,state,work,view}.hpp` and classes in
+A plug-in declares models in `source/models/{params,meters,blocks,state,work,view,surface}.hpp` and classes in
 `source/{processor,editor,worker}.hpp`. Discovery is **file presence, resolved by CMake**:
 `configure_models()` / `configure_plugin()` ([helpers.cmake](cmake/helpers.cmake)) generate
 `<tiny_models.hpp>` (`models::Resolved`, `User_params`/`User_meters`/`User_work`,
@@ -1093,7 +1098,8 @@ its rules are in this file and its history in git.
   (`TINY_HEADLESS`) builds every plug-in without its editor; the desktop formats' headless builds remain.
 - **[mpc.md](plans/mpc.md)** — in progress. The MPC format is in (P0–P2, see "MPC"); the Knob FX mapping (Surfaces)
   and hardware measurements remain.
-- **[surfaces.md](plans/surfaces.md)** — design, nothing built. Targets, a compile-time Tier (Full / Light),
+- **[surfaces.md](plans/surfaces.md)** — Groups + Ranking landed (CLAP remote controls, AU overview); the MPC's
+  knobs and Q-Links wait on the build-time emitter decision. Targets, a compile-time Tier (Full / Light),
   and a declarative Surface (groups flowed into any controller Shape, ranking, roles, pins) feeding CLAP remote
   controls, AUv3 overview, AAX page tables, NKS and a new MPC format. Headless first.
 - **[param-lockfile.md](plans/param-lockfile.md)** — deferred. A checked-in `params.lock` per plug-in so the

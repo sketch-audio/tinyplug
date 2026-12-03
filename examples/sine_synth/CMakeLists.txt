@@ -50,6 +50,7 @@ add_property(${PLUGIN_TARGET} TINY_VST3_SUBCATEGORIES "Instrument|Synth")
 target_sources(${PLUGIN_TARGET} PRIVATE
     source/models/blocks.hpp
     source/models/params.hpp
+    source/models/surface.hpp
     source/processor.cpp
     source/processor.hpp
 )
