@@ -3,6 +3,8 @@
 > Status: **P0–P2 landed on the `mpc` branch** (tinyplug and tiny_deps), 2026-12-03. Every demo builds for both ARM
 > targets and passes validate.py, `mpc_host_sim` and our `mpc_host` (tsan and asan). Next: the Surface work (Knob FX
 > `knobs` in `plugin.json`, the one validate.py warning every effect has), then hardware (see "Open on hardware").
+> **Update:** the knobs landed with `<Base>_tool` (surfaces.md, "Decision: build-time emitters"); every demo's folder
+> passes validate.py with no errors. Q-Links and skins next, together.
 
 ## Open on hardware
 

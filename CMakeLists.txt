@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 option(TINY_BUILD_PLUGINS "Build the test plug-ins." ON)
 option(TINY_INSTALL_PLUGINS "Copy plug-ins to system folders after build (may prompt for admin privileges)" ON)
 option(TINY_BUILD_TESTS "Build the tests under tests/." OFF)
-option(TINY_HEADLESS "Build every plug-in without its editor: no tiny_platform, no Skia. Only the MPC format has a headless build yet." OFF)
+option(TINY_HEADLESS "Build every plug-in without its editor: no tiny_platform, no Skia. Only the MPC format and the plug-in tools have a headless build yet." OFF)
 set(TINY_SANITIZE "" CACHE STRING "Sanitizers for the whole configure, e.g. thread or address,undefined. Empty for none.")
 
 project(tinyplug VERSION 0.5.0) # Version code is used to generate names for Obj-C classes.
@@ -168,6 +168,7 @@ include(wrappers/wrappers.cmake)
 include(tools/presets/make_preset_exporters.cmake)
 include(tools/pagetables/make_pagetable.cmake)
 include(tools/contract_checks/make_contract_checks.cmake)
+include(tools/plugin_tool/make_plugin_tool.cmake)
 
 # Framework. tiny_core is model-free and compiled once; tinyplug is the header-only,
 # model-aware half and only ever compiles inside a plug-in target.

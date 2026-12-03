@@ -31,7 +31,17 @@
 - **Not yet:** the `overview(count)` and `layout(kind, shape)` hooks (the default is a prefix, which is all AUv2 can
   express anyway); the AUv3 fake host doesn't query the overview; compound cells (rule 5).
 
-## Decision: build-time emitters (open, 2026-12-03)
+## Decision: build-time emitters (decided 2026-12-03: a native tool)
+
+**Decided:** a per-plug-in native tool, `<Base>_tool` ([tools/plugin_tool](../tools/plugin_tool/)), with
+subcommands (`surface`, `mpc`); a cross tree builds it in a native, headless sub-build (Zig for the build machine
+if there's no compiler: `TINY_MPC_TOOLS_WITH_ZIG`). Landed: `mpc` writes `plugin.json` with the MPC Sample's knobs
+(the ranking, else the overview) and `version.xml`. Next, Ryan's call: fold `pagetable_manifest` and the two preset
+exporters into it (their CMake functions change). **Q-Links wait for `TUI.json`:** validate.py refuses a
+`Plugin Skins/` without both, and screen-mode Q-Links number the TUI's tabs; the tool has the mapping (the default
+skin's column-major grid, Program Mode from the overview) ready to come back with skin generation.
+
+The options as written up before the decision:
 
 The MPC's `knobs` / `shiftKnobs` (plugin.json) and `Q-Links.json` are files, written while packaging, but the
 `mpc-*` trees are cross-compiled and can't run the plug-in's code to ask its surface. Options:

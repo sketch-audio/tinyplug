@@ -21,7 +21,7 @@ function(_make_auv3_test_bundle USER_TARGET)
 endfunction()
 
 function(make_auv3_plugin USER_TARGET)
-    if(NOT APPLE OR NOT CMAKE_GENERATOR STREQUAL "Xcode")
+    if(NOT APPLE OR NOT CMAKE_GENERATOR STREQUAL "Xcode" OR TINY_HEADLESS)
         if(APPLE AND TINY_BUILD_TESTS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
             _make_auv3_test_bundle(${USER_TARGET})
         endif()

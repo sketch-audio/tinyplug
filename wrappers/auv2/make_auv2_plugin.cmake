@@ -1,6 +1,6 @@
 # Make an AUv2 plug-in from a user target.
 function(make_auv2_plugin USER_TARGET)
-    if(NOT APPLE OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    if(NOT APPLE OR CMAKE_SYSTEM_NAME STREQUAL "iOS" OR TINY_HEADLESS) # Headless: not in this format yet.
         return()
     endif()
 

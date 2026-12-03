@@ -1,11 +1,37 @@
 # Make an MPC plug-in from a user target (tiny_deps' ./setup.sh --include-mpc).
-#   macOS (native): <Base>_mpc, a .dylib for inMusic's host simulator only, run as a CTest.
-#   mpc-arm64 / mpc-arm32 trees: the .so, in the plug-in folder under TINY_MPC_OUTPUT_DIR, which both trees share.
-function(make_mpc_plugin USER_TARGET)
-    if(NOT TARGET tiny::mpc_abi OR EMSCRIPTEN OR WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+#   A native tree: <Base>_tool (its `mpc` command writes the folder's files) and, on macOS, <Base>_mpc, a .dylib for
+#   inMusic's host simulator only, run as a CTest.
+#   mpc-arm64 / mpc-arm32 trees: the .so, in the plug-in folder under TINY_MPC_OUTPUT_DIR, which both trees share, and
+#   the folder's files from a native build of <Base>_tool (one sub-build per tree, `_tiny_mpc_native_tools`).
+include(ExternalProject)
+
+# The cross tree's tools, built for the build machine: the same project, configured natively and headless.
+function(_tiny_mpc_native_tools OUT_DIR)
+    set(NATIVE_DIR ${CMAKE_BINARY_DIR}/native-tools)
+    set(${OUT_DIR} ${NATIVE_DIR}/tools PARENT_SCOPE)
+    if(TARGET tiny_native_tools)
         return()
     endif()
-    if(NOT CMAKE_CROSSCOMPILING AND NOT APPLE)
+    get_filename_component(DEPS ${TINY_DEPS_PATH} ABSOLUTE BASE_DIR ${CMAKE_SOURCE_DIR})
+    set(COMPILERS)
+    if(TINY_MPC_TOOLS_WITH_ZIG) # No compiler for the build machine: Zig, which --include-mpc fetched, targets it too.
+        set(ZIG_DIR ${DEPS}/cmake/toolchains/zig)
+        set(COMPILERS -DCMAKE_C_COMPILER=${ZIG_DIR}/zig-cc -DCMAKE_CXX_COMPILER=${ZIG_DIR}/zig-c++)
+    endif()
+    ExternalProject_Add(tiny_native_tools
+        SOURCE_DIR ${CMAKE_SOURCE_DIR}
+        BINARY_DIR ${NATIVE_DIR}
+        CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DTINY_DEPS_PATH=${DEPS} -DTINY_HEADLESS=ON
+            -DTINY_BUILD_PLUGINS=ON -DTINY_BUILD_TESTS=OFF -DTINY_INSTALL_PLUGINS=OFF ${COMPILERS}
+        BUILD_COMMAND ${CMAKE_COMMAND} --build ${NATIVE_DIR} --target tiny_tools
+        INSTALL_COMMAND ""
+        BUILD_ALWAYS ON # Its own build decides what's stale.
+        USES_TERMINAL_BUILD ON
+    )
+endfunction()
+
+function(make_mpc_plugin USER_TARGET)
+    if(NOT TARGET tiny::mpc_abi OR EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
         return()
     endif()
 
@@ -38,10 +64,15 @@ function(make_mpc_plugin USER_TARGET)
     list(GET VERSION_PARTS 3 V3)
     math(EXPR MPC_VERSION "${V0} * 1000 + ${V1} * 100 + ${V2} * 10 + ${V3}")
 
-    if(CMAKE_CROSSCOMPILING)
-        add_library(${MPC_TARGET} SHARED ${MPC_SOURCES})
-    else()
+    if(NOT CMAKE_CROSSCOMPILING)
+        make_plugin_tool(${USER_TARGET} TOOL)
+        target_compile_definitions(${TOOL} PRIVATE TINY_MPC_UID_TEXT="${MPC_UID}" TINY_MPC_VERSION_TEXT="${V0}.${V1}.${V2}.${V3}")
+        if(NOT APPLE) # The simulator's .dylib is macOS only.
+            return()
+        endif()
         add_library(${MPC_TARGET} MODULE ${MPC_SOURCES})
+    else()
+        add_library(${MPC_TARGET} SHARED ${MPC_SOURCES})
     endif()
     target_link_libraries(${MPC_TARGET} PRIVATE ${USER_TARGET} ${TINY_DSP_LIB} tiny::mpc_abi)
     target_compile_definitions(${MPC_TARGET} PRIVATE TINY_MPC_UID=0x${MPC_UID_HEX} TINY_MPC_VERSION=${MPC_VERSION})
@@ -76,17 +107,13 @@ function(make_mpc_plugin USER_TARGET)
         "-Wl,--version-script=${SOURCE_DIR}/cmake/exports.map" -Wl,--gc-sections -Wl,-s -Wl,--no-undefined)
     target_compile_options(${MPC_TARGET} PRIVATE -ffunction-sections -fdata-sections)
 
-    if(TINY_KIND_INSTRUMENT)
-        set(MPC_KIND instrument)
-        set(MPC_CATEGORY Synth)
-        set(MPC_INPUTS 0)
-    else()
-        set(MPC_KIND effect)
-        set(MPC_CATEGORY Effect)
-        set(MPC_INPUTS 2)
-    endif()
-    configure_file(${SOURCE_DIR}/cmake/plugin.json.in "${MPC_FOLDER}/plugin.json" @ONLY)
-    configure_file(${SOURCE_DIR}/cmake/version.xml.in "${MPC_FOLDER}/version.xml" @ONLY)
+    # The folder's files, from the plug-in's models, by its tool built for this machine.
+    _tiny_mpc_native_tools(TOOLS_DIR)
+    add_dependencies(${MPC_TARGET} tiny_native_tools)
+    add_custom_command(TARGET ${MPC_TARGET} POST_BUILD
+        COMMAND ${TOOLS_DIR}/${TINY_BASE_FILENAME}_tool${CMAKE_HOST_EXECUTABLE_SUFFIX} mpc "${MPC_FOLDER}"
+        COMMENT "MPC: plugin.json and version.xml for ${TINY_PLUGIN_NAME}"
+        VERBATIM)
 
     if(TINY_MPC_VALIDATE)
         find_package(Python3 COMPONENTS Interpreter QUIET)

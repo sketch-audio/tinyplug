@@ -19,6 +19,13 @@ on any of them.
   with the wrappers' own chunk writers, plus the preset's name (`"name"`, else the file name) as a framework
   key, so a host's load reports a preset. Round trips are tested (tests/fixtures).
 
+- **[plugin_tool/](plugin_tool/)** — `<Base>_tool`, a per-plugin executable for the build machine that writes
+  what a format needs as files, from the plug-in's models (`make_plugin_tool`). `surface` prints the surface's
+  grids; `mpc <folder>` writes the MPC folder's `plugin.json` (with the MPC Sample's knobs) and `version.xml`.
+  `make_mpc_plugin` builds it in a native tree; a cross-compiled `mpc-*` tree builds it natively in a sub-build
+  (`native-tools/`, the same project headless) and runs it after linking each `.so`. `tiny_tools` builds them all.
+  The page-table manifest and the preset exporters may fold into it later (plans/surfaces.md).
+
 - **[contract_checks/](contract_checks/)** — build a per-plugin executable that checks what the
   framework requires of a plug-in, on its processor and models alone, no host:
   `make_contract_checks` in [contract_checks/make_contract_checks.cmake](contract_checks/make_contract_checks.cmake),

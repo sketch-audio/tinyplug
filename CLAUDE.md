@@ -785,6 +785,11 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
   `make_mpc_plugin` builds a `.dylib` on macOS, only for inMusic's `mpc_host_sim` (a CTest, `<Base>_mpc_host_sim`),
   and the `.so` in the `mpc-*` trees, into `TINY_MPC_OUTPUT_DIR/<Company> - VST - <Name>/VST/<slug>-arm{32,64}.so`
   with `plugin.json` and `version.xml` (`<Base>_mpc_validate` runs validate.py). Note effects are skipped.
+- **Those files come from the plug-in's models**, by `<Base>_tool mpc` ([tools/plugin_tool](tools/plugin_tool/)):
+  the cross tree can't run its own code, so it configures the same project natively and headless in
+  `<tree>/native-tools` (`ExternalProject`, target `tiny_tools`) and runs the tool after each `.so` links. The MPC
+  Sample's `knobs` / `shiftKnobs` are the surface's ranking (else its overview). No `Plugin Skins/` yet: validate.py
+  refuses a `Q-Links.json` without a `TUI.json`, so both wait for skin generation.
 - VST2's 0…1 is knob space; index is address order, hidden parameters included. `TINY_MPC_UID` (four characters)
   overrides `TINY_PLUGIN_CODE` as `uniqueID`, which `plugin.json` must match forever.
 - **Parameter writes coalesce per block**: `_knob` atomics plus dirty bits, delivered at the top of a block only where
