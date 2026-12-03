@@ -6,6 +6,7 @@
 //     <Base>_tool mpc-params <file>        the parameters as inMusic's params.json, which their gen_ui.py reads
 //     <Base>_tool mpc-ui <file>            the surface as a ui.json for gen_ui.py: pages of 4 x 4, groups in columns
 //     <Base>_tool mpc-program <Q-Links>    Program Mode Q-Links from the overview (gen_ui.py writes index order)
+//     <Base>_tool mpc-install <file>       the user's install guide that ships in the zip beside the folder
 
 #include <algorithm>
 #include <cctype>
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -202,6 +204,105 @@ auto program_mode(const std::filesystem::path& qlinks) -> bool
     return write(qlinks, json.dump(4) + "\n");
 }
 
+
+// The folder the MPC looks for: "<Maker> - VST - <Name>", less the characters it strips (inMusic's package.py).
+auto mpc_folder_name() -> std::string
+{
+    auto name = std::string{Plug_info::company_name} + " - VST - " + Plug_info::plugin_name;
+    std::erase_if(name, [](char c) { return std::string_view{"\"#@,;:<>*^|?\\/"}.find(c) != std::string_view::npos; });
+    return name;
+}
+
+// What a user reads first: where the folder goes, the switches, and on the MPC Sample its six knobs.
+auto install_text() -> std::string
+{
+    const auto instrument = Plug_info::kind == Plugin_kind::Instrument;
+    const auto folder = mpc_folder_name();
+    auto out = std::string{};
+    auto line = [&](const std::string& text = {}) { out += text + "\n"; };
+
+    line(std::string{Plug_info::plugin_name} + " " + Plug_info::version_string + " for Akai MPC, by " + Plug_info::company_name);
+    line(std::string(72, '='));
+    line();
+    if (instrument) {
+        line("An instrument: create a Plugin program and play it from the pads, keys or sequencer.");
+        line("Runs on standalone MPCs and Force. The MPC Sample loads effects only, so not this one.");
+    }
+    else {
+        line("An effect: add it as an insert on a track, program, pad or mixer channel.");
+        line("Runs on standalone MPCs and Force, and on the MPC Sample as a Knob FX.");
+    }
+    line();
+    line("You need MPC OS 3.10.1 or later (Preferences > Info shows it; update first if it's older).");
+    line();
+    line("INSTALL ON AN MPC OR FORCE");
+    line("--------------------------");
+    line();
+    line("1. Copy the folder");
+    line();
+    line("       " + folder);
+    line();
+    line("   into a folder named exactly  VST2 Plugins  at the top level of a USB drive, an SD card, or the");
+    line("   MPC's internal drive (in computer mode). Create \"VST2 Plugins\" if it isn't there. It should read:");
+    line();
+    line("       <drive>/VST2 Plugins/" + folder + "/plugin.json");
+    line();
+    line("   Don't rename the folder or put it a level deeper: the MPC won't find it.");
+    line();
+    line("2. On the MPC: Preferences > Enhancements (Beta), switch on both \"Enable Enhancements\" and");
+    line("   \"External Plugin Support\". Until both are on, the plug-in stays hidden.");
+    line();
+    line("3. It appears in the plug-in browser under \"External Plugins\". If it doesn't, restart the MPC.");
+    line();
+    line("   Keep it on the same drive: presets you save on the MPC remember where the plug-in was.");
+    if (!instrument) {
+        line();
+        line("INSTALL ON AN MPC SAMPLE");
+        line("------------------------");
+        line();
+        line("Needs MPC Sample firmware 1.4.0 or later and a microSD card in it.");
+        line();
+        line("1. Connect the MPC Sample to your computer with USB.");
+        line("2. MIDI Config > Dev Enhancements (Beta): switch on \"Dev Enhancements (Beta)\", then");
+        line("   \"Custom Plug-In Support\" (once; it's remembered).");
+        line("3. From the Project screen, enter SD Card Access mode. The card appears on your computer.");
+        line("4. Copy the folder above into  VST2 Plugins  at the top level of the card (create it if needed).");
+        line("5. Eject the card on your computer FIRST, then leave SD Card Access mode.");
+        line();
+        line("It appears at the bottom of the FX Select list.");
+        const auto knobs = mpc_knobs();
+        if (!knobs.empty()) {
+            auto names = [&](std::size_t from) {
+                auto text = std::string{};
+                for (auto k = from; k < std::min(knobs.size(), from + 3); ++k) text += (text.empty() ? "" : ", ") + label(knobs[k]);
+                return text;
+            };
+            line("The knobs: " + names(0) + (knobs.size() > 3 ? "; with SHIFT: " + names(3) : "") + ".");
+        }
+    }
+    line();
+    line("UPDATE OR REMOVE");
+    line("----------------");
+    line();
+    line("To update, replace the folder with the new one; your projects keep their settings. To remove it,");
+    line("delete the folder. Projects that used it still open, without its sound.");
+    line();
+    line("PLEASE NOTE");
+    line("-----------");
+    line();
+    line("* inMusic / Akai don't support third-party plug-ins and can't help with them; the MPC warns");
+    line("  you about this when you switch them on. Ask us instead.");
+    line("* A plug-in runs inside the MPC software. Save your work often, and test before playing live.");
+    line("* If the MPC crashes or the plug-in never appears, remove the folder and restart the MPC.");
+    const auto website = std::string{Plug_info::company_website};
+    const auto email = std::string{Plug_info::company_email};
+    if (!website.empty() || !email.empty()) {
+        line();
+        line("Help: " + website + (!website.empty() && !email.empty() ? "  " : "") + email);
+    }
+    return out;
+}
+
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -238,6 +339,12 @@ auto main(int argc, char** argv) -> int
         std::fprintf(stderr, "%s: couldn't rewrite Program Mode in %s\n", Plug_info::base_file_name, argv[2]);
         return 1;
     }
-    std::fprintf(stderr, "usage: %s surface | mpc <folder> [--skins] | mpc-params <file> | mpc-ui <file> | mpc-program <file>\n", argv[0]);
+    if (command == "mpc-install" && argc > 2) {
+        if (write(argv[2], install_text())) return 0;
+        std::fprintf(stderr, "%s: couldn't write %s\n", Plug_info::base_file_name, argv[2]);
+        return 1;
+    }
+    std::fprintf(stderr, "usage: %s surface | mpc <folder> [--skins] | mpc-params <file> | mpc-ui <file> | mpc-program <file> | "
+                 "mpc-install <file>\n", argv[0]);
     return 2;
 }

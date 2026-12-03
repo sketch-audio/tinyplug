@@ -13,6 +13,7 @@
   - CLAP remote controls.
   - The AUv2 and AUv3 overview.
   - The MPC's `plugin.json` knobs (the MPC Sample's 3 + 3).
+  - The MPC's install guide and zip (`tools/mpc_package.cmake`, one command for both trees).
   - The MPC's screen and Q-Links: `<Base>_tool mpc-ui` feeds inMusic's `gen_ui.py`, and Program Mode follows the
     overview. Authors may pass `UI` or `SKINS` instead.
 - **Build-time emitters** live in `<Base>_tool` ([tools/plugin_tool](../tools/plugin_tool/)). A cross tree builds
@@ -96,8 +97,6 @@ Design only. Build one when a product's MPC build is too slow; measure CPU on ha
   - CPU on the A17 and the A55.
   - How the Q-Links feel.
   - Whether a generated screen reads well.
-- **Package:** one command (a workflow preset) that builds both arch trees, then zips
-  `<Company> - VST - <Name>/`.
 - **Skin art:** backgrounds and film strips drawn by the product's own code, through snapshot tooling, in place of
   inMusic's kit. This waits for a real product.
 - **Untested:**

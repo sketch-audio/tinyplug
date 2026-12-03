@@ -801,6 +801,11 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
   `mpc-params` (no simulator needed), and Program Mode Q-Links are rewritten from the overview (`mpc-program`). It
   finds parameters by name, so two host-visible ones sharing a name refuse the generated screen. The `.so` relinks
   when a skin or ui.json changes, which re-packages.
+- **The download**: `cmake [-DPLUGINS="A;B"] -P tools/mpc_package.cmake` from the project root builds both trees, then
+  each `<Base>_mpc_package` (`mpc_package`: all) zips the folder with `INSTALL.txt` beside it (`<Base>_tool
+  mpc-install`: both install routes, the switches, the MPC Sample's knobs for an effect) into `TINY_MPC_PACKAGE_DIR`
+  (`build-mpc-packages/`), after validate.py passes. It refuses a folder missing either binary. The folder's name
+  drops the characters the MPC strips (`"#@,;:<>*^|?\/`), or the MPC wouldn't find it.
 - VST2's 0…1 is knob space; index is address order, hidden parameters included. `TINY_MPC_UID` (four characters)
   overrides `TINY_PLUGIN_CODE` as `uniqueID`, which `plugin.json` must match forever.
 - **Parameter writes coalesce per block**: `_knob` atomics plus dirty bits, delivered at the top of a block only where
@@ -1114,7 +1119,7 @@ its rules are in this file and its history in git.
   (`TINY_HEADLESS`) builds every plug-in without its editor; the desktop formats' headless builds remain.
 - **[surfaces.md](plans/surfaces.md)** — follow-up. Groups + ranking and the MPC format landed; left: AAX page
   tables and roles from the surface, one `<Base>_tool` (page tables and preset exporters folded in), NKS, names by
-  length, Tier and Pins, and the MPC's hardware measurements, one-command package and product-drawn skin art.
+  length, Tier and Pins, and the MPC's hardware measurements and product-drawn skin art.
 - **[param-lockfile.md](plans/param-lockfile.md)** — deferred. A checked-in `params.lock` per plug-in so the
   permanence rules above become build-time enforcement.
 - **[bounce-param-authority.md](plans/bounce-param-authority.md)** — in the tree, unmeasured in a real DAW.

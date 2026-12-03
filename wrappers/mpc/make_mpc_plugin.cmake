@@ -2,7 +2,9 @@
 #   A native tree: <Base>_tool (its `mpc` command writes the folder's files) and, on macOS, <Base>_mpc, a .dylib for
 #   inMusic's host simulator only, run as a CTest.
 #   mpc-arm64 / mpc-arm32 trees: the .so, in the plug-in folder under TINY_MPC_OUTPUT_DIR, which both trees share, and
-#   the folder's files from a native build of <Base>_tool (one sub-build per tree, `_tiny_mpc_native_tools`).
+#   the folder's files from a native build of <Base>_tool (one sub-build per tree, `_tiny_mpc_native_tools`), and
+#   <Base>_mpc_package (all of them: mpc_package), the zip a user downloads, into TINY_MPC_PACKAGE_DIR once both trees
+#   have built. tools/mpc_package.cmake is the one command that does both.
 #
 #   make_mpc_plugin(<target> [SKINS <dir>] [UI <ui.json>] [NO_SKINS])
 #   The screen (Plugin Skins/: TUI.json, Q-Links.json): SKINS copies an author's own folder as it is; UI lays out
@@ -108,7 +110,12 @@ function(make_mpc_plugin USER_TARGET)
     endif()
     string(TOLOWER "${TINY_BASE_FILENAME}" MPC_SLUG)
     set(TINY_MPC_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/build-mpc" CACHE PATH "Where the MPC trees assemble plug-in folders.")
-    set(MPC_FOLDER "${TINY_MPC_OUTPUT_DIR}/${TINY_COMPANY_NAME} - VST - ${TINY_PLUGIN_NAME}")
+    set(TINY_MPC_PACKAGE_DIR "${CMAKE_SOURCE_DIR}/build-mpc-packages" CACHE PATH "Where mpc_package writes the zips.")
+    set(MPC_FOLDER_NAME "${TINY_COMPANY_NAME} - VST - ${TINY_PLUGIN_NAME}")
+    foreach(C "\"" "#" "@" "," ";" ":" "<" ">" "*" "^" "|" "?" "\\" "/") # What the MPC strips from the folder name.
+        string(REPLACE "${C}" "" MPC_FOLDER_NAME "${MPC_FOLDER_NAME}")
+    endforeach()
+    set(MPC_FOLDER "${TINY_MPC_OUTPUT_DIR}/${MPC_FOLDER_NAME}")
 
     set_target_properties(${MPC_TARGET} PROPERTIES OUTPUT_NAME ${MPC_SLUG}-${MPC_ARCH} PREFIX "" SUFFIX ".so"
         LIBRARY_OUTPUT_DIRECTORY "${MPC_FOLDER}/VST")
@@ -163,12 +170,25 @@ function(make_mpc_plugin USER_TARGET)
         COMMENT "MPC: the folder's files for ${TINY_PLUGIN_NAME}"
         VERBATIM)
 
+    set(VALIDATE_ARGS)
     if(TINY_MPC_VALIDATE)
         find_package(Python3 COMPONENTS Interpreter QUIET)
         if(Python3_FOUND)
             add_custom_target(${MPC_TARGET}_validate
                 COMMAND ${Python3_EXECUTABLE} ${TINY_MPC_VALIDATE} "${MPC_FOLDER}"
                 DEPENDS ${MPC_TARGET} VERBATIM)
+            set(VALIDATE_ARGS -DPYTHON=${Python3_EXECUTABLE} -DVALIDATE=${TINY_MPC_VALIDATE})
         endif()
     endif()
+
+    # The download: the folder, with the other tree's binary, and INSTALL.txt beside it.
+    add_custom_target(${MPC_TARGET}_package
+        COMMAND ${CMAKE_COMMAND} -DFOLDER=${MPC_FOLDER} -DSLUG=${MPC_SLUG} -DTOOL=${TOOL} -DSTAGE=${WORK}/package
+            -DZIP=${TINY_MPC_PACKAGE_DIR}/${MPC_SLUG}-${TINY_VERSION_STRING}-mpc.zip ${VALIDATE_ARGS}
+            -P ${SOURCE_DIR}/cmake/package.cmake
+        DEPENDS ${MPC_TARGET} VERBATIM)
+    if(NOT TARGET mpc_package)
+        add_custom_target(mpc_package)
+    endif()
+    add_dependencies(mpc_package ${MPC_TARGET}_package)
 endfunction()
