@@ -39,8 +39,6 @@ target_sources(${PLUGIN_TARGET} PRIVATE
     source/models/blocks.hpp
     source/models/params.hpp
     source/models/work.hpp
-    source/editor.cpp
-    source/editor.hpp
     source/processor.cpp
     source/processor.hpp
     source/worker.hpp
@@ -58,9 +56,10 @@ target_include_directories(${PLUGIN_TARGET} PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}
 )
 target_link_libraries(${PLUGIN_TARGET} PUBLIC ${TINY_PLUG_LIB}) # plugin headers expose framework types
-target_link_libraries(${PLUGIN_TARGET} PRIVATE ${TINY_PLATFORM_LIB}) # editor may use platform services (dialogs/paths)
-target_link_libraries(${PLUGIN_TARGET} PRIVATE tiny::skia) # editor draws with Skia
-target_link_libraries(${PLUGIN_TARGET} PUBLIC ${TINY_UI_LIB}) # tiny_ui's drawing and controls; editor.hpp includes it
+tiny_add_editor(${PLUGIN_TARGET} # The editor, and what only it links; skipped in a headless build.
+    SOURCES source/editor.cpp source/editor.hpp
+    LINK ${TINY_UI_LIB}
+)
 
 make_aax_plugin(${PLUGIN_TARGET})
 make_auv2_plugin(${PLUGIN_TARGET})

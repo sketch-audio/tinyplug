@@ -78,7 +78,8 @@ cmake --preset macos && cmake --build --preset macos   # Xcode, incl. AUv3
 
 Presets: `debug` (Unix Makefiles → `build-debug`), `macos` / `ios` (Xcode →
 `build-macos` / `build-ios`, required for AUv3), `windows` (VS, Windows hosts only),
-`web` / `web-nonisolated` (Emscripten; see "Web").
+`web` / `web-nonisolated` (Emscripten; see "Web"), `mpc-arm64` / `mpc-arm32` (Ninja, cross-compiled with the Zig
+that tiny_deps' `./setup.sh --include-mpc` fetches; headless; see [mpc.md](plans/mpc.md)).
 The manual equivalents still work, e.g.:
 
 ```
@@ -91,6 +92,10 @@ cmake --build build
   preset already sets `jobs: 8`.
 - macOS Xcode generator is required for AUv3 (`--preset macos`).
 - iOS AUv3: `--preset ios`.
+- **Headless trees** (`TINY_HEADLESS`, required on Linux): no tiny_platform, tiny_text, tiny_ui or Skia; every
+  plug-in's editor resolves to `edit::None`, and only formats with a headless build (the MPC, soon) make anything.
+  A plug-in adds its editor with `tiny_add_editor(<target> SOURCES ... LINK ...)` ([helpers.cmake](cmake/helpers.cmake)),
+  which a headless tree skips; the old `target_sources` + `tiny::skia` lines don't build there.
 - `TINY_BUILD_PLUGINS=ON` (default) builds the demos; `TINY_INSTALL_PLUGINS=ON`
   copies bundles to `~/Library/Audio/Plug-Ins/...` (or the Windows
   equivalent) after each build.
@@ -914,6 +919,8 @@ OS's CPU/GPU backend. Planned backend work: [roadmap-misc.md](plans/roadmap-misc
   [libs/tiny_platform/CMakeLists.txt](libs/tiny_platform/CMakeLists.txt)) pending
   non-blocking frame sync.
 - Web: a `<canvas>`, Skia CPU raster blitted with `putImageData`; see "Web" above.
+- Linux (`TINY_PLATFORM_LINUX`): the MPC only, headless, so no tiny_platform at all. tiny_core builds for both MPC
+  ARM targets; `Relay` has no Linux implementation, on purpose, so a use fails to link rather than never delivering.
 - **`platform::Text`** ([platform_text.hpp](libs/tiny_platform/include/tiny_platform/platform_text.hpp)) opens a native
   single-line field over the editor (`NSTextField` in `mac_view.mm`, `UITextField` in `ios_view.mm`, a subclassed
   `EDIT` in `win_view.cpp`, an `<input>` in `web_view.cpp`) in the editor's embedded font; its callback fires once,
@@ -1063,8 +1070,13 @@ its rules are in this file and its history in git.
   sampler, drum machine): a processor-owned canonical source, off-thread prepare, pointer-swap install,
   persisted in the session.
 - **[headless-plugin.md](plans/headless-plugin.md)** — design. A plug-in with no editor and no
-  `tiny_platform` / Skia link. The generated `TINY_HAS_EDITOR` / `edit::None` exist; `configure_plugin`
-  still refuses a missing `editor.hpp`.
+  `tiny_platform` / Skia link. The generated `TINY_HAS_EDITOR` / `edit::None` exist, and a headless tree
+  (`TINY_HEADLESS`) builds every plug-in without its editor; the desktop formats' headless builds remain.
+- **[mpc.md](plans/mpc.md)** — in progress. The MPC format: deps, toolchains and the Linux core are in (P0, P1);
+  the wrapper and packaging (P2) are next.
+- **[surfaces.md](plans/surfaces.md)** — design, nothing built. Targets, a compile-time Tier (Full / Light),
+  and a declarative Surface (groups flowed into any controller Shape, ranking, roles, pins) feeding CLAP remote
+  controls, AUv3 overview, AAX page tables, NKS and a new MPC format. Headless first.
 - **[param-lockfile.md](plans/param-lockfile.md)** — deferred. A checked-in `params.lock` per plug-in so the
   permanence rules above become build-time enforcement.
 - **[bounce-param-authority.md](plans/bounce-param-authority.md)** — in the tree, unmeasured in a real DAW.

@@ -24,6 +24,10 @@
     #ifndef TINY_PLATFORM_WASM
     #define TINY_PLATFORM_WASM 1
     #endif
+#elif defined(__linux__)
+    #ifndef TINY_PLATFORM_LINUX
+    #define TINY_PLATFORM_LINUX 1
+    #endif
 #else
     #error "Unsupported platform."
 #endif

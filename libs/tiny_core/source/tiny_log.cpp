@@ -20,7 +20,7 @@
     #include <fcntl.h>
     #include <os/log.h>
     #include <unistd.h>
-#elif TINY_PLATFORM_WASM
+#elif TINY_PLATFORM_WASM || TINY_PLATFORM_LINUX
     #include <unistd.h>
 #elif TINY_PLATFORM_WINDOWS
     #ifndef NOMINMAX

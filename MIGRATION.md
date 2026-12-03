@@ -1070,3 +1070,25 @@ s/\bReceives_worker_reply_to_(processor|editor)\b/work::Replies_to_$1/g
 Inside the user's own namespaces the prefixes still resolve: `params::`, `gesture::`, `platform::` and `work::` are all
 in `tiny`, so a `tiny::edit::Editor` writes `gesture::Drag` unqualified by `tiny::`, and a `tiny::work::Worker` can
 drop `work::` altogether.
+
+---
+
+## Editor sources: `tiny_add_editor`
+
+Not a break: the old lines still build every desktop format. A plug-in needs the new form to build in a headless
+tree (`TINY_HEADLESS`, which the `mpc-*` presets set), where there is no tiny_platform, no tiny_ui and no Skia.
+
+Take `source/editor.cpp` / `editor.hpp` out of `target_sources`, and the editor's links out of `target_link_libraries`
+(`${TINY_PLATFORM_LIB}`, `tiny::skia`, and whatever only the editor includes: `${TINY_UI_LIB}`, `${TINY_TEXT_LIB}`):
+
+```cmake
+target_link_libraries(${PLUGIN_TARGET} PUBLIC ${TINY_DSP_LIB}) # what the processor includes stays
+tiny_add_editor(${PLUGIN_TARGET}
+    SOURCES source/editor.cpp source/editor.hpp
+    LINK ${TINY_UI_LIB}             # optional; PUBLIC, since the wrappers include editor.hpp
+)
+```
+
+It adds tiny_platform and Skia itself. In a headless tree it does nothing, and `configure_plugin` resolves the editor
+to `edit::None` whether or not `editor.hpp` exists. Anything else only the editor uses (a `tiny_embed` of fonts, say)
+is harmless there, but must not name a tiny_platform or tiny_ui target.

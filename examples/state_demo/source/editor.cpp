@@ -144,9 +144,9 @@ auto Editor::_set_depth(const Frame& strip, Coords pos) -> void
 }
 
 // Params, pattern and name in one transaction: one undo step, as a host's preset load is.
-auto Editor::_load_preset(const Factory_preset& preset) -> void
+auto Editor::_load_preset(const presets::Factory& preset) -> void
 {
-    const auto json = nlohmann::ordered_json::parse(preset.json, nullptr, false);
+    const auto json = nlohmann::ordered_json::parse(preset.json(), nullptr, false);
     if (json.is_discarded()) return;
     _edit.undo_redo.transaction([&] {
         _edit.apply_preset(json);
@@ -195,8 +195,8 @@ auto Editor::on_draw(Plugin_state& state) -> void
                     _edit.undo_redo.redo();
                 }
                 else {
-                    for (auto i = size_t{}; i < factory_presets.size(); ++i) {
-                        if (layout.presets[i].contains(down.pos)) _load_preset(factory_presets[i]);
+                    for (auto i = size_t{}; i < presets::factory.size(); ++i) {
+                        if (layout.presets[i].contains(down.pos)) _load_preset(presets::factory[i]);
                     }
                 }
             },
@@ -263,10 +263,10 @@ auto Editor::on_draw(Plugin_state& state) -> void
 
     // Presets, the current one lit, and its name as the view keeps it: restored with the session, walked by undo.
     const auto& current = _edit.view.get().preset_name;
-    for (auto i = size_t{}; i < factory_presets.size(); ++i) {
-        const auto lit = current.view() == factory_presets[i].name;
+    for (auto i = size_t{}; i < presets::factory.size(); ++i) {
+        const auto lit = current.view() == presets::factory[i].name;
         fill(*canvas, rect(layout.presets[i]), lit ? bar_color : colors.panel);
-        ui::text_in(*canvas, layout.presets[i], factory_presets[i].name, lit ? colors.background : colors.ink);
+        ui::text_in(*canvas, layout.presets[i], presets::factory[i].name, lit ? colors.background : colors.ink);
     }
     ui::text_in(*canvas, layout.name, current.empty() ? std::string_view{"NO PRESET"} : current.view(), current.empty() ? colors.dim : colors.ink);
 

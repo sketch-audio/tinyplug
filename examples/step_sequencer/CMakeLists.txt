@@ -53,8 +53,6 @@ target_sources(${PLUGIN_TARGET} PRIVATE
     source/models/meters.hpp
     source/models/params.hpp
     source/models/state.hpp
-    source/editor.cpp
-    source/editor.hpp
     source/processor.cpp
     source/processor.hpp
 )
@@ -75,8 +73,9 @@ target_include_directories(${PLUGIN_TARGET} PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR} # for plug_info.hpp
 )
 target_link_libraries(${PLUGIN_TARGET} PUBLIC ${TINY_PLUG_LIB}) # plugin headers expose framework types
-target_link_libraries(${PLUGIN_TARGET} PRIVATE ${TINY_PLATFORM_LIB}) # editor may use platform services (dialogs/paths)
-target_link_libraries(${PLUGIN_TARGET} PRIVATE tiny::skia) # editor draws with Skia
+tiny_add_editor(${PLUGIN_TARGET} # The editor, and what only it links; skipped in a headless build.
+    SOURCES source/editor.cpp source/editor.hpp
+)
 
 # Build the wrappers
 # ---

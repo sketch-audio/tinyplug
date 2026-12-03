@@ -90,6 +90,21 @@
       "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {
+      "name": "mpc-arm64",
+      "displayName": "MPC — 64-bit ARM (Live III, XL, Sample), headless",
+      "description": "Cross-compiled with tiny_deps' Zig (./setup.sh --include-mpc). Any host.",
+      "inherits": "base",
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/../tiny_deps/cmake/toolchains/mpc-arm64.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "TINY_HEADLESS": "ON" }
+    },
+    {
+      "name": "mpc-arm32",
+      "displayName": "MPC — 32-bit ARM (X, Live, Live II, One, Key, Force), headless",
+      "inherits": "mpc-arm64",
+      "toolchainFile": "${sourceDir}/../tiny_deps/cmake/toolchains/mpc-arm32.cmake"
+    },
+    {
       "name": "macos",
       "displayName": "macOS — Xcode (all formats incl. AUv3)",
       "description": "Xcode generator, required for AUv3. Multi-config: pass --config Debug|Release at build time.",
@@ -144,6 +159,8 @@
     { "name": "web", "configurePreset": "web", "jobs": 8 },
     { "name": "web-nonisolated", "configurePreset": "web-nonisolated", "jobs": 8 },
     { "name": "web-tests", "configurePreset": "web-tests", "jobs": 8, "targets": ["tiny_tests"] },
+    { "name": "mpc-arm64", "configurePreset": "mpc-arm64", "jobs": 8 },
+    { "name": "mpc-arm32", "configurePreset": "mpc-arm32", "jobs": 8 },
     { "name": "macos",  "configurePreset": "macos", "configuration": "Debug" },
     { "name": "ios",    "configurePreset": "ios",   "configuration": "Debug" },
     { "name": "windows", "configurePreset": "windows", "configuration": "Debug" },

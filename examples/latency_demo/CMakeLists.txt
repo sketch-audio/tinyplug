@@ -48,8 +48,6 @@ add_property(${PLUGIN_TARGET} TINY_VST3_SUBCATEGORIES "Fx")
 target_sources(${PLUGIN_TARGET} PRIVATE
     source/models/blocks.hpp
     source/models/params.hpp
-    source/editor.cpp
-    source/editor.hpp
     source/processor.cpp
     source/processor.hpp
 )
@@ -70,9 +68,11 @@ target_include_directories(${PLUGIN_TARGET} PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR} # for plug_info.hpp
 )
 target_link_libraries(${PLUGIN_TARGET} PUBLIC ${TINY_PLUG_LIB}) # plugin headers expose framework types
-target_link_libraries(${PLUGIN_TARGET} PRIVATE ${TINY_PLATFORM_LIB}) # editor may use platform services (dialogs/paths)
-target_link_libraries(${PLUGIN_TARGET} PRIVATE tiny::skia) # editor draws with Skia
-target_link_libraries(${PLUGIN_TARGET} PUBLIC ${TINY_DSP_LIB} ${TINY_UI_LIB}) # processor.hpp and editor.hpp include them
+target_link_libraries(${PLUGIN_TARGET} PUBLIC ${TINY_DSP_LIB}) # processor.hpp includes it
+tiny_add_editor(${PLUGIN_TARGET} # The editor, and what only it links; skipped in a headless build.
+    SOURCES source/editor.cpp source/editor.hpp
+    LINK ${TINY_UI_LIB}
+)
 
 # Build the wrappers
 # ---
