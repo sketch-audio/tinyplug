@@ -3,6 +3,11 @@
 #   inMusic's host simulator only, run as a CTest.
 #   mpc-arm64 / mpc-arm32 trees: the .so, in the plug-in folder under TINY_MPC_OUTPUT_DIR, which both trees share, and
 #   the folder's files from a native build of <Base>_tool (one sub-build per tree, `_tiny_mpc_native_tools`).
+#
+#   make_mpc_plugin(<target> [SKINS <dir>] [UI <ui.json>] [NO_SKINS])
+#   The screen (Plugin Skins/: TUI.json, Q-Links.json): SKINS copies an author's own folder as it is; UI lays out
+#   inMusic's ui.json with their gen_ui.py; neither lays out the surface (models/surface.hpp, else the tree's groups)
+#   the same way; NO_SKINS leaves the MPC's default screen. Relative paths are from the calling CMakeLists.
 include(ExternalProject)
 
 # The cross tree's tools, built for the build machine: the same project, configured natively and headless.
@@ -18,6 +23,9 @@ function(_tiny_mpc_native_tools OUT_DIR)
         set(ZIG_DIR ${DEPS}/cmake/toolchains/zig)
         set(COMPILERS -DCMAKE_C_COMPILER=${ZIG_DIR}/zig-cc -DCMAKE_CXX_COMPILER=${ZIG_DIR}/zig-c++)
     endif()
+    if(POLICY CMP0225)
+        cmake_policy(SET CMP0225 NEW) # Nothing is installed from it.
+    endif()
     ExternalProject_Add(tiny_native_tools
         SOURCE_DIR ${CMAKE_SOURCE_DIR}
         BINARY_DIR ${NATIVE_DIR}
@@ -31,6 +39,7 @@ function(_tiny_mpc_native_tools OUT_DIR)
 endfunction()
 
 function(make_mpc_plugin USER_TARGET)
+    cmake_parse_arguments(ARG "NO_SKINS" "SKINS;UI" "" ${ARGN})
     if(NOT TARGET tiny::mpc_abi OR EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
         return()
     endif()
@@ -110,9 +119,48 @@ function(make_mpc_plugin USER_TARGET)
     # The folder's files, from the plug-in's models, by its tool built for this machine.
     _tiny_mpc_native_tools(TOOLS_DIR)
     add_dependencies(${MPC_TARGET} tiny_native_tools)
+    set(TOOL ${TOOLS_DIR}/${TINY_BASE_FILENAME}_tool${CMAKE_HOST_EXECUTABLE_SUFFIX})
+    set(SKINS_DIR "${MPC_FOLDER}/Plugin Skins")
+    set(WORK ${CMAKE_CURRENT_BINARY_DIR}/mpc)
+
+    # The screen: the author's skins, else gen_ui.py on their ui.json or on the surface's.
+    set(SCREEN)
+    if(ARG_SKINS)
+        get_filename_component(SKINS_SRC ${ARG_SKINS} ABSOLUTE)
+        file(GLOB_RECURSE SKIN_FILES CONFIGURE_DEPENDS ${SKINS_SRC}/*)
+        set_property(TARGET ${MPC_TARGET} APPEND PROPERTY LINK_DEPENDS ${SKIN_FILES}) # An edit re-packages.
+        set(SCREEN COMMAND ${CMAKE_COMMAND} -E copy_directory ${SKINS_SRC} ${SKINS_DIR})
+    elseif(NOT ARG_NO_SKINS)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        get_filename_component(MPC_TOOLS_DIR "${TINY_MPC_VALIDATE}" DIRECTORY)
+        if(NOT Python3_FOUND OR NOT EXISTS ${MPC_TOOLS_DIR}/gen_ui.py)
+            message(WARNING "${TINY_BASE_FILENAME}: no Python 3 or gen_ui.py, so the MPC shows its default screen.")
+        else()
+            if(ARG_UI)
+                get_filename_component(UI_FILE ${ARG_UI} ABSOLUTE)
+                set_property(TARGET ${MPC_TARGET} APPEND PROPERTY LINK_DEPENDS ${UI_FILE})
+                set(MAKE_UI)
+            else()
+                set(UI_FILE ${WORK}/ui.json)
+                set(MAKE_UI COMMAND ${TOOL} mpc-ui ${UI_FILE})
+            endif()
+            set(SCREEN
+                COMMAND ${TOOL} mpc-params ${WORK}/params.json
+                ${MAKE_UI}
+                COMMAND ${Python3_EXECUTABLE} ${MPC_TOOLS_DIR}/gen_ui.py --params ${WORK}/params.json --ui ${UI_FILE}
+                    --out ${SKINS_DIR} --kit-cache ${CMAKE_BINARY_DIR}/mpc-kit --quiet
+                COMMAND ${TOOL} mpc-program ${SKINS_DIR}/Q-Links.json) # Program Mode: the overview, not index order.
+        endif()
+    endif()
+    set(SKINS_FLAG)
+    if(SCREEN)
+        set(SKINS_FLAG --skins)
+    endif()
     add_custom_command(TARGET ${MPC_TARGET} POST_BUILD
-        COMMAND ${TOOLS_DIR}/${TINY_BASE_FILENAME}_tool${CMAKE_HOST_EXECUTABLE_SUFFIX} mpc "${MPC_FOLDER}"
-        COMMENT "MPC: plugin.json and version.xml for ${TINY_PLUGIN_NAME}"
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${SKINS_DIR}
+        ${SCREEN}
+        COMMAND ${TOOL} mpc ${MPC_FOLDER} ${SKINS_FLAG}
+        COMMENT "MPC: the folder's files for ${TINY_PLUGIN_NAME}"
         VERBATIM)
 
     if(TINY_MPC_VALIDATE)

@@ -4,7 +4,10 @@
 > targets and passes validate.py, `mpc_host_sim` and our `mpc_host` (tsan and asan). Next: the Surface work (Knob FX
 > `knobs` in `plugin.json`, the one validate.py warning every effect has), then hardware (see "Open on hardware").
 > **Update:** the knobs landed with `<Base>_tool` (surfaces.md, "Decision: build-time emitters"); every demo's folder
-> passes validate.py with no errors. Q-Links and skins next, together.
+> passes validate.py with no errors. **Skins landed too:** an author's own (`SKINS`), inMusic's ui.json (`UI`), or
+> generated from the surface through their gen_ui.py; every demo ships a generated screen that validate.py passes.
+> Open: page names past 8 characters (a group short name, with "Names by length" in surfaces.md); art from the
+> product's own drawing code (Part 3, item 4 of surfaces.md) waits for a real product.
 
 ## Open on hardware
 

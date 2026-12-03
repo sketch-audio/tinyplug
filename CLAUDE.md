@@ -788,8 +788,14 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
 - **Those files come from the plug-in's models**, by `<Base>_tool mpc` ([tools/plugin_tool](tools/plugin_tool/)):
   the cross tree can't run its own code, so it configures the same project natively and headless in
   `<tree>/native-tools` (`ExternalProject`, target `tiny_tools`) and runs the tool after each `.so` links. The MPC
-  Sample's `knobs` / `shiftKnobs` are the surface's ranking (else its overview). No `Plugin Skins/` yet: validate.py
-  refuses a `Q-Links.json` without a `TUI.json`, so both wait for skin generation.
+  Sample's `knobs` / `shiftKnobs` are the surface's ranking (else its overview).
+- **The screen** (`Plugin Skins/`: `TUI.json` + `Q-Links.json`, always together; validate.py refuses one alone):
+  `make_mpc_plugin(<t> SKINS <dir>)` copies an author's folder as it is; `UI <ui.json>` lays out inMusic's ui.json
+  with their `gen_ui.py`; neither lays out the surface the same way (`<Base>_tool mpc-ui`: the flow into 4 × 4 pages,
+  a group per column of Q-Links); `NO_SKINS` keeps the MPC's default screen. gen_ui.py reads `params.json` from
+  `mpc-params` (no simulator needed), and Program Mode Q-Links are rewritten from the overview (`mpc-program`). It
+  finds parameters by name, so two host-visible ones sharing a name refuse the generated screen. The `.so` relinks
+  when a skin or ui.json changes, which re-packages.
 - VST2's 0…1 is knob space; index is address order, hidden parameters included. `TINY_MPC_UID` (four characters)
   overrides `TINY_PLUGIN_CODE` as `uniqueID`, which `plugin.json` must match forever.
 - **Parameter writes coalesce per block**: `_knob` atomics plus dirty bits, delivered at the top of a block only where

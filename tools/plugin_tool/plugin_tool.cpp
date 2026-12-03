@@ -2,7 +2,10 @@
 // for the build machine by `make_plugin_tool`; a cross-compiled tree runs a native build of it.
 //
 //     <Base>_tool surface          the surface's grids, as text
-//     <Base>_tool mpc <folder>     the MPC folder's plugin.json (with the MPC Sample's knobs) and version.xml
+//     <Base>_tool mpc <folder> [--skins]   the MPC folder's plugin.json (with the MPC Sample's knobs) and version.xml
+//     <Base>_tool mpc-params <file>        the parameters as inMusic's params.json, which their gen_ui.py reads
+//     <Base>_tool mpc-ui <file>            the surface as a ui.json for gen_ui.py: pages of 4 x 4, groups in columns
+//     <Base>_tool mpc-program <Q-Links>    Program Mode Q-Links from the overview (gen_ui.py writes index order)
 
 #include <algorithm>
 #include <cctype>
@@ -13,6 +16,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -111,12 +115,91 @@ auto plugin_json() -> Json
     return json;
 }
 
-auto mpc(const std::filesystem::path& folder) -> bool
+auto mpc(const std::filesystem::path& folder, bool skins) -> bool
 {
-    const auto version = std::string{
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<plugincontent version=\"1.0\">\n    <version>" TINY_MPC_VERSION_TEXT "</version>\n"
-        "</plugincontent>\n"}; // No <uiversion> until Plugin Skins/ ships (TUI.json and Q-Links.json, together).
+    auto version = std::string{"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<plugincontent version=\"1.0\">\n"};
+    version += "    <version>" TINY_MPC_VERSION_TEXT "</version>\n";
+    if (skins) version += "    <uiversion>0.1.0.0</uiversion>\n"; // The MPC's scripted UI version; never "1".
+    version += "</plugincontent>\n";
     return write(folder / "plugin.json", plugin_json().dump(4) + "\n") && write(folder / "version.xml", version);
+}
+
+// As `host_sim dump` writes it, from the specs rather than by probing: index (VST2's, address order), name, kind,
+// choices, default (0…1), display at the default.
+auto params_json() -> Json
+{
+    auto list = Json::array();
+    for (auto address = uint32_t{}; address < num_params; ++address) {
+        const auto& spec = User_params::param_spec(address);
+        const auto plain = params::default_value(spec, params::Space::Plain);
+        auto entry = Json{
+            {"index", address},
+            {"name", spec.name},
+            {"kind", "float"},
+            {"choices", Json::array()},
+            {"default", params::default_value(spec, params::Space::Knob)},
+            {"display", params::to_text(plain, spec.semantics)},
+        };
+        if (std::holds_alternative<params::Semantics::Bool>(spec.semantics)) {
+            entry["kind"] = "bool";
+            entry["choices"] = {params::to_text(0, spec.semantics), params::to_text(1, spec.semantics)};
+        }
+        else if (const auto* list_spec = std::get_if<params::Semantics::List>(&spec.semantics)) {
+            entry["kind"] = "choice";
+            entry["choices"] = list_spec->items;
+        }
+        else if (std::holds_alternative<params::Semantics::Int>(spec.semantics)) {
+            entry["kind"] = "int";
+        }
+        list.push_back(std::move(entry));
+    }
+    return Json{{"name", Plug_info::plugin_name}, {"vendor", Plug_info::company_name}, {"params", list}};
+}
+
+// The surface's 4 x 4 pages as gen_ui.py's ui.json: reading order, a group per column of four (its Q-Link bank).
+// Parameters are named, so two host-visible ones sharing a name can't be told apart: refused, with the names.
+auto ui_json(std::string& problem) -> std::optional<Json>
+{
+    auto seen = std::vector<std::string>{};
+    for (const auto& spec : User_params::param_specs()) {
+        if (spec.policy != params::Policy::Automation && spec.policy != params::Policy::Control) continue;
+        if (std::ranges::find(seen, spec.name) != seen.end()) {
+            problem = "two parameters are named '" + spec.name + "'; gen_ui.py finds parameters by name";
+            return std::nullopt;
+        }
+        seen.push_back(spec.name);
+    }
+    auto widget = [](const params::Spec& spec) -> Json {
+        auto control = Json{{"param", spec.name}, {"widget", "knob"}};
+        if (std::holds_alternative<params::Semantics::Bool>(spec.semantics)) control["widget"] = "switch";
+        else if (const auto* list = std::get_if<params::Semantics::List>(&spec.semantics)) {
+            if (list->items.size() <= 4) control["widget"] = "switch"; // gen_ui.py fits four choices in a slot.
+            else control["overlay"] = "menu";
+        }
+        return control;
+    };
+    auto pages = Json::array();
+    for (const auto& page : User_surface::pages(surface::shapes::mpc_qlinks)) {
+        auto name = page.name;
+        for (auto at = name.find(" / "); at != std::string::npos; at = name.find(" / ")) name.replace(at, 3, "/");
+        auto controls = Json::array();
+        for (const auto& cell : page.cells) controls.push_back(cell ? widget(User_params::param_spec(*cell)) : Json("empty"));
+        while (!controls.empty() && controls.back() == "empty") controls.erase(controls.end() - 1);
+        pages.push_back(Json{{"name", name}, {"controls", controls}});
+    }
+    return Json{{"qlinkGroups", "columns"}, {"pages", pages}};
+}
+
+// The knobs when they're banked to the plug-in rather than the screen: the 16 most important, Q-Link 1 first.
+auto program_mode(const std::filesystem::path& qlinks) -> bool
+{
+    auto in = std::ifstream{qlinks};
+    auto json = Json::parse(in, nullptr, false);
+    if (json.is_discarded() || !json.contains("Program Mode Q-Links")) return false;
+    const auto best = surface::overview(User_surface::spec(), 16);
+    auto& program = json["Program Mode Q-Links"];
+    for (auto q = std::size_t{}; q < 16; ++q) program["Q-Link " + std::to_string(q + 1)] = q < best.size() ? static_cast<int>(best[q]) : -1;
+    return write(qlinks, json.dump(4) + "\n");
 }
 
 } // namespace
@@ -133,10 +216,28 @@ auto main(int argc, char** argv) -> int
         return 0;
     }
     if (command == "mpc" && argc > 2) {
-        if (mpc(argv[2])) return 0;
+        if (mpc(argv[2], argc > 3 && std::string{argv[3]} == "--skins")) return 0;
         std::fprintf(stderr, "%s: couldn't write the MPC files into %s\n", Plug_info::base_file_name, argv[2]);
         return 1;
     }
-    std::fprintf(stderr, "usage: %s surface | mpc <folder>\n", argv[0]);
+    if (command == "mpc-params" && argc > 2) {
+        if (write(argv[2], params_json().dump(4) + "\n")) return 0;
+        std::fprintf(stderr, "%s: couldn't write %s\n", Plug_info::base_file_name, argv[2]);
+        return 1;
+    }
+    if (command == "mpc-ui" && argc > 2) {
+        auto problem = std::string{};
+        const auto ui = ui_json(problem);
+        if (ui && write(argv[2], ui->dump(4) + "\n")) return 0;
+        std::fprintf(stderr, "%s: no MPC screen from the surface: %s. Give them distinct names, or pass make_mpc_plugin "
+                     "a UI or SKINS of your own.\n", Plug_info::base_file_name, problem.empty() ? "couldn't write" : problem.c_str());
+        return 1;
+    }
+    if (command == "mpc-program" && argc > 2) {
+        if (program_mode(argv[2])) return 0;
+        std::fprintf(stderr, "%s: couldn't rewrite Program Mode in %s\n", Plug_info::base_file_name, argv[2]);
+        return 1;
+    }
+    std::fprintf(stderr, "usage: %s surface | mpc <folder> [--skins] | mpc-params <file> | mpc-ui <file> | mpc-program <file>\n", argv[0]);
     return 2;
 }
