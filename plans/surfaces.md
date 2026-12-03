@@ -36,8 +36,8 @@
 **Decided:** a per-plug-in native tool, `<Base>_tool` ([tools/plugin_tool](../tools/plugin_tool/)), with
 subcommands (`surface`, `mpc`); a cross tree builds it in a native, headless sub-build (Zig for the build machine
 if there's no compiler: `TINY_MPC_TOOLS_WITH_ZIG`). Landed: `mpc` writes `plugin.json` with the MPC Sample's knobs
-(the ranking, else the overview) and `version.xml`. Next, Ryan's call: fold `pagetable_manifest` and the two preset
-exporters into it (their CMake functions change). **Q-Links wait for `TUI.json`:** validate.py refuses a
+(the ranking, else the overview) and `version.xml`. Folding `pagetable_manifest` and the two preset exporters into it
+is *deferred* (Ryan, 2026-12-03). **Q-Links wait for `TUI.json`:** validate.py refuses a
 `Plugin Skins/` without both, and screen-mode Q-Links number the TUI's tabs; the tool has the mapping (the default
 skin's column-major grid, Program Mode from the overview) ready to come back with skin generation.
 
