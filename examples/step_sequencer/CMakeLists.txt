@@ -83,6 +83,7 @@ make_aax_plugin(${PLUGIN_TARGET})  # An instrument whose MIDI output routes to M
 make_auv2_plugin(${PLUGIN_TARGET}) # `aumu`: Logic ignores its MIDI output; the note-effect build is the Logic one.
 make_auv3_plugin(${PLUGIN_TARGET})
 make_clap_plugin(${PLUGIN_TARGET})
+make_mpc_plugin(${PLUGIN_TARGET})
 make_vst3_plugin(${PLUGIN_TARGET})
 make_web_plugin(${PLUGIN_TARGET})
 # ---

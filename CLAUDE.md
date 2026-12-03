@@ -53,7 +53,7 @@ translate the host's API into framework events and back.
     (`cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan`). New tests use
     audio_bench, fetched at a pinned commit; see [tests/README.md](tests/README.md). Run the
     `tsan` preset after touching any threading primitive. Fake hosts (`tests/hosts/`: CLAP, VST3,
-    AUv2, AUv3, and AAX with the wrapper compiled in) drive the real demo bundles under the `tsan-hosts` / `asan-hosts` presets; run them
+    AUv2, AUv3, MPC, and AAX with the wrapper compiled in) drive the real demo bundles under the `tsan-hosts` / `asan-hosts` presets; run them
     after touching a wrapper; PlatformDemo is left out of them and pluginval unless `-DTINY_TEST_PLATFORM_DEMO=ON` (its
     dialogs take over the desktop and stall runs). Against AutomationDemo's Phase Out probe they also **bounce**: scripted
     host profiles (Logic's pre-roll, a midstream chase, an export that re-runs setup, ...) rendered
@@ -790,6 +790,8 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
   `Pending_load`: nothing needs main. The chunk is preset JSON; programs are `tiny::presets::factory`.
 - Latency: no handshake; a proposal is accepted at once (`initialDelay`, `audioMasterIOChanged`). Whether the MPC
   compensates is unmeasured.
+- Tested by `mpc_host` (`tests/hosts/`, macOS, the `.dylib`; host presets): the MPC's prepares and nudge, writes that
+  come straight back changing nothing, chunks while processing, chaos, and bounces after a prepare.
 
 ## State / preset model
 
@@ -1089,8 +1091,8 @@ its rules are in this file and its history in git.
 - **[headless-plugin.md](plans/headless-plugin.md)** — design. A plug-in with no editor and no
   `tiny_platform` / Skia link. The generated `TINY_HAS_EDITOR` / `edit::None` exist, and a headless tree
   (`TINY_HEADLESS`) builds every plug-in without its editor; the desktop formats' headless builds remain.
-- **[mpc.md](plans/mpc.md)** — in progress. The MPC format: deps, toolchains, the Linux core and the wrapper are in
-  (P0–P2, see "MPC"); a fake MPC host in `tests/hosts/` and hardware measurements remain.
+- **[mpc.md](plans/mpc.md)** — in progress. The MPC format is in (P0–P2, see "MPC"); the Knob FX mapping (Surfaces)
+  and hardware measurements remain.
 - **[surfaces.md](plans/surfaces.md)** — design, nothing built. Targets, a compile-time Tier (Full / Light),
   and a declarative Surface (groups flowed into any controller Shape, ranking, roles, pins) feeding CLAP remote
   controls, AUv3 overview, AAX page tables, NKS and a new MPC format. Headless first.

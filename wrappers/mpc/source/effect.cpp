@@ -79,8 +79,7 @@ Effect::Effect(audioMasterCallback host) : _host{host}
         auto* effect = self(e);
         if (!effect) return 0;
         if (opcode == effClose) {
-            delete effect;
-            e->object = nullptr;
+            delete effect; // `e` is the effect's own member: gone too.
             return 1;
         }
         return effect->dispatch(opcode, index, value, ptr, opt);

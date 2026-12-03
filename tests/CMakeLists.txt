@@ -246,8 +246,24 @@ if(TINY_BUILD_PLUGINS AND NOT EMSCRIPTEN)
         add_dependencies(tiny_host_tests auv3_host)
     endif()
 
+    if(APPLE AND TARGET tiny::mpc_abi) # The native build of the MPC wrapper, as inMusic's host_sim loads it.
+        add_executable(mpc_host hosts/mpc_host.cpp hosts/support.cpp)
+        target_link_libraries(mpc_host PRIVATE tiny::mpc_abi audio_bench Threads::Threads "-framework CoreFoundation")
+        target_include_directories(mpc_host PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/hosts)
+        target_compile_options(mpc_host PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+        add_dependencies(tiny_host_tests mpc_host)
+    endif()
+
     foreach(demo ${_demos})
         tiny_default_preset_args(${demo} _default_preset)
+        if(TARGET mpc_host AND TARGET ${demo}_mpc)
+            add_test(NAME mpc_host.${demo} COMMAND mpc_host $<TARGET_FILE:${demo}_mpc>)
+            set_tests_properties(mpc_host.${demo} PROPERTIES TIMEOUT 120 LABELS host)
+            if(demo STREQUAL "WorkerDemo") # Its curve lands whenever the worker replies.
+                set_tests_properties(mpc_host.${demo} PROPERTIES ENVIRONMENT TINY_MPC_HOST_TIMING_DEPENDENT=1)
+            endif()
+            add_dependencies(tiny_host_tests ${demo}_mpc)
+        endif()
         if(TARGET vst3_host AND TARGET ${demo}_vst3)
             if(WIN32) # Not a CMake bundle there; both load the binary directly.
                 set(_vst3_path $<TARGET_FILE:${demo}_vst3>)

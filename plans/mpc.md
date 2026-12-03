@@ -1,8 +1,16 @@
 # Plan: the MPC format
 
-> Status: **P0, P1 and the P2 wrapper landed on the `mpc` branch** (tinyplug and tiny_deps), 2026-12-03. GainDemo and
-> SineSynth pass `mpc_host_sim` and validate.py on both ARM builds. Remaining in P2: the fake MPC host in
-> `tests/hosts/`. Then hardware (latency compensation, CPU) and the Surface work (Knob FX `knobs` in `plugin.json`).
+> Status: **P0–P2 landed on the `mpc` branch** (tinyplug and tiny_deps), 2026-12-03. Every demo builds for both ARM
+> targets and passes validate.py, `mpc_host_sim` and our `mpc_host` (tsan and asan). Next: the Surface work (Knob FX
+> `knobs` in `plugin.json`, the one validate.py warning every effect has), then hardware (see "Open on hardware").
+
+## Open on hardware
+
+- **Latency:** does the MPC compensate `initialDelay`, and does it re-read it after `audioMasterIOChanged`?
+- **Reproducible bounces:** the MPC sends nothing at a locate, so a take is a fresh start only after a prepare.
+  `mpc_host` checks that case. Whether play, locate or an export prepares is unmeasured; if they don't, a
+  position-jump restart in `Stream_sync` (MPC only) is the candidate.
+- **CPU** on the A17 and A55, and Q-Link feel.
 > The Surface work ([surfaces.md](surfaces.md)) follows: the MPC loads a plug-in without it.
 
 ## What the MPC is
