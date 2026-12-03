@@ -1,6 +1,8 @@
 # Plan: the MPC format
 
-> Status: **P0 and P1 landed on the `mpc` branch** (tinyplug and tiny_deps), 2026-12-03. P2, the wrapper, is next.
+> Status: **P0, P1 and the P2 wrapper landed on the `mpc` branch** (tinyplug and tiny_deps), 2026-12-03. GainDemo and
+> SineSynth pass `mpc_host_sim` and validate.py on both ARM builds. Remaining in P2: the fake MPC host in
+> `tests/hosts/`. Then hardware (latency compensation, CPU) and the Surface work (Knob FX `knobs` in `plugin.json`).
 > The Surface work ([surfaces.md](surfaces.md)) follows: the MPC loads a plug-in without it.
 
 ## What the MPC is

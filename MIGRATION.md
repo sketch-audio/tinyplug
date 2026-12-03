@@ -1092,3 +1092,17 @@ tiny_add_editor(${PLUGIN_TARGET}
 It adds tiny_platform and Skia itself. In a headless tree it does nothing, and `configure_plugin` resolves the editor
 to `edit::None` whether or not `editor.hpp` exists. Anything else only the editor uses (a `tiny_embed` of fonts, say)
 is harmless there, but must not name a tiny_platform or tiny_ui target.
+
+## Factory presets: `tiny_add_presets`
+
+Not a break: the three properties still work. One call replaces `TINY_NATIVE_PRESETS_DIR`, `TINY_PRESET_FILES` and
+`TINY_FORMAT_PRESETS_DIR`, and also embeds the presets in the binary, which the MPC needs (it lists only built-in
+programs) and an editor can read:
+
+```cmake
+tiny_add_presets(${PLUGIN_TARGET} DIR presets          # every *.json in it, sorted, unless FILES lists stems in order
+    FILES Pulse Offbeat Stutter FORMAT_DIR presets/out)  # FORMAT_DIR: the exported .vstpreset / .tfx
+```
+
+`#include <tiny_presets.hpp>` gives `tiny::presets::factory`, an array of `{name, bytes()}` with `json()`. A
+hand-rolled `tiny_embed` of the same files (StateDemo's `factory_presets.hpp`) can go.

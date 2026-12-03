@@ -55,6 +55,7 @@ function(make_mpc_plugin USER_TARGET)
 
         if(TARGET mpc_host_sim AND TINY_BUILD_TESTS)
             add_test(NAME ${MPC_TARGET}_host_sim COMMAND mpc_host_sim $<TARGET_FILE:${MPC_TARGET}> test)
+            add_dependencies(${MPC_TARGET} mpc_host_sim) # The test's host, built with the plug-in.
         endif()
         return()
     endif()

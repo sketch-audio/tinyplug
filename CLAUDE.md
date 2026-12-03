@@ -774,6 +774,23 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
   (`web_split --link`), pages served `--no-isolation`. `node tools/web/serve.mjs` serves `tools/web/editor.html?plugin=<Base>`;
   each `<Base>.web/` is also a self-contained, deployable bundle with its own index.html.
 
+### MPC (wrappers/mpc/) — VST 2.4 ABI, HEADLESS, CROSS-COMPILED
+
+- inMusic's clean-room `mpc_vst2_abi.h` (tiny_deps `--include-mpc`), one `Effect` class, no SDK framework code.
+  `make_mpc_plugin` builds a `.dylib` on macOS, only for inMusic's `mpc_host_sim` (a CTest, `<Base>_mpc_host_sim`),
+  and the `.so` in the `mpc-*` trees, into `TINY_MPC_OUTPUT_DIR/<Company> - VST - <Name>/VST/<slug>-arm{32,64}.so`
+  with `plugin.json` and `version.xml` (`<Base>_mpc_validate` runs validate.py). Note effects are skipped.
+- VST2's 0…1 is knob space; index is address order, hidden parameters included. `TINY_MPC_UID` (four characters)
+  overrides `TINY_PLUGIN_CODE` as `uniqueID`, which `plugin.json` must match forever.
+- **Parameter writes coalesce per block**: `_knob` atomics plus dirty bits, delivered at the top of a block only where
+  the plain value moved from what the processor last got. That is what absorbs the MPC's parameter-0 nudge at every
+  prepare (to 1 or 0 and straight back); don't add a dummy parameter. Loads (chunk, program) go through a
+  `Change_set` so they land whole in one block.
+- Resume (`mainsChanged(1)`) configures only when the rate moved, else restarts the stream. No `Relay`, no
+  `Pending_load`: nothing needs main. The chunk is preset JSON; programs are `tiny::presets::factory`.
+- Latency: no handshake; a proposal is accepted at once (`initialDelay`, `audioMasterIOChanged`). Whether the MPC
+  compensates is unmeasured.
+
 ## State / preset model
 
 - **Persistence surfaces**: per-param scalar (host-managed), the `state::Model` record (the
@@ -1072,8 +1089,8 @@ its rules are in this file and its history in git.
 - **[headless-plugin.md](plans/headless-plugin.md)** — design. A plug-in with no editor and no
   `tiny_platform` / Skia link. The generated `TINY_HAS_EDITOR` / `edit::None` exist, and a headless tree
   (`TINY_HEADLESS`) builds every plug-in without its editor; the desktop formats' headless builds remain.
-- **[mpc.md](plans/mpc.md)** — in progress. The MPC format: deps, toolchains and the Linux core are in (P0, P1);
-  the wrapper and packaging (P2) are next.
+- **[mpc.md](plans/mpc.md)** — in progress. The MPC format: deps, toolchains, the Linux core and the wrapper are in
+  (P0–P2, see "MPC"); a fake MPC host in `tests/hosts/` and hardware measurements remain.
 - **[surfaces.md](plans/surfaces.md)** — design, nothing built. Targets, a compile-time Tier (Full / Light),
   and a declarative Surface (groups flowed into any controller Shape, ranking, roles, pins) feeding CLAP remote
   controls, AUv3 overview, AAX page tables, NKS and a new MPC format. Headless first.

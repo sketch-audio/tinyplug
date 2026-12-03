@@ -78,6 +78,7 @@ tiny_add_editor(${PLUGIN_TARGET} # The editor, and what only it links; skipped i
 # ---
 make_aax_plugin(${PLUGIN_TARGET})
 make_clap_plugin(${PLUGIN_TARGET})
+make_mpc_plugin(${PLUGIN_TARGET})
 make_vst3_plugin(${PLUGIN_TARGET})
 add_property(${PLUGIN_TARGET} TINY_WEB_COMPARE_DB "-120") # Its oscillator calls sin: musl in wasm, the platform libm natively.
 make_web_plugin(${PLUGIN_TARGET})
