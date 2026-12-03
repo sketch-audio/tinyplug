@@ -1,7 +1,8 @@
-# Plan: Roadmap miscellany — Windows multitouch, macOS CPU backend, Windows GPU sync, web follow-ups, host bypass
+# Plan: Roadmap miscellany — Windows multitouch, macOS CPU backend, Windows GPU sync, web follow-ups, host bypass, `tiny_plugin()`
 
 > Status: **design.** Three independent items in `tiny_platform`, two of them on the `Window_context` graphics seam,
-> what the web format left when it landed (item 4), and the host bypass from the editor (item 5).
+> what the web format left when it landed (item 4), the host bypass from the editor (item 5), and one CMake call per
+> plug-in (item 6).
 
 ## The graphics seam
 
@@ -143,7 +144,14 @@ host's bypass, not a second one of their own.
 
 Small, every wrapper, no new transport: the values already exist on the editor's side of each split.
 
+## Item 6 — One `tiny_plugin()` call
+
+Each example's CMakeLists is ~80 lines of the same properties, sources, `configure_*`, includes, links and one
+`make_<format>_plugin` per format. A single function (properties as keywords, `SOURCES`, `EDITOR_SOURCES`, `LINK`,
+`FORMATS`, the MPC's `SKINS` / `UI`) would make it ~25 and let the tree decide which formats build and whether an
+editor does. Additive: the long form keeps working. A nicety with no functional change; deferred 2026-12-03.
+
 ## Order
 
 Windows multitouch (isolated, small), then the macOS CPU backend (a port of iOS's), then Windows GPU sync (hardest).
-The web by-hand checks and the host bypass are independent of all three.
+The web by-hand checks, the host bypass and `tiny_plugin()` are independent of all three.

@@ -11,7 +11,7 @@
 #include "tiny_params.hpp"
 #include "tiny_utils.hpp"
 
-// What a user's hands and a host's generic views reach (plans/surfaces.md, Part 2): ordered groups, flowed into each
+// What a user's hands and a host's generic views reach (CLAUDE.md, "surface::Model"): ordered groups, flowed into each
 // controller's grid, and a ranking for "your N most important". Declared in `models/surface.hpp`; without one, the
 // parameter tree's groups and order. Model-free: addresses are raw.
 namespace tiny::surface {

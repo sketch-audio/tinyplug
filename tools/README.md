@@ -21,7 +21,8 @@ on any of them.
 
 - **[plugin_tool/](plugin_tool/)** — `<Base>_tool`, a per-plugin executable for the build machine that writes
   what a format needs as files, from the plug-in's models (`make_plugin_tool`). `surface` prints the surface's
-  grids; `mpc <folder>` writes the MPC folder's `plugin.json` (with the MPC Sample's knobs) and `version.xml`.
+  grids; `mpc <folder>` writes the MPC folder's `plugin.json` (with the MPC Sample's knobs) and `version.xml`; `mpc-params`,
+  `mpc-ui` and `mpc-program` feed inMusic's `gen_ui.py` the generated screen.
   `make_mpc_plugin` builds it in a native tree; a cross-compiled `mpc-*` tree builds it natively in a sub-build
   (`native-tools/`, the same project headless) and runs it after linking each `.so`. `tiny_tools` builds them all.
   The page-table manifest and the preset exporters may fold into it later (plans/surfaces.md).

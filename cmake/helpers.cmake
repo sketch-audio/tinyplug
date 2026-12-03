@@ -107,7 +107,7 @@ macro(tiny_resolve_capabilities target)
         message(FATAL_ERROR "[tiny] ${target}: TINY_PLUGIN_WANTS_NOTES `expression` describes notes coming in; add `in`.")
     endif()
 
-    # The table in plans/midi-support.md, "Declaration".
+    # The table in plans/midi-support.md, "Declaration" (git history).
     if(TINY_AUDIO_IN AND TINY_AUDIO_OUT)
         set(TINY_KIND effect)
         set(TINY_KIND_ENUM Effect)

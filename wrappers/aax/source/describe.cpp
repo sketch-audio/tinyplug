@@ -104,7 +104,7 @@ auto describe_algorithm(AAX_IComponentDescriptor* desc, bool stereo) -> void
     // No location constraint: the algorithm reaches the data model only through
     // packets in and the Direct Data return channel out, so it does not need to be
     // co-located. (A plug-in declaring buffers would need to add the constraint back
-    // — see plans/aax-two-component.md.)
+    // — see plans/aax-two-component.md, git history.)
 
     err = desc->AddProcessProc_Native(
         stereo ? alg_render_stereo : alg_render_mono,

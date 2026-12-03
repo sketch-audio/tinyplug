@@ -6,7 +6,7 @@
 // The point is that all five wrappers say the *same* words for the same events. A Pro
 // Tools trace and a Logic trace of the same plug-in then differ only where the formats
 // genuinely differ, which is what makes the ordering questions in
-// plans/processor-lifecycle.md answerable by reading two logs side by side.
+// plans/processor-lifecycle.md (git history) answerable by reading two logs side by side.
 //
 // Every method compiles to nothing unless TINY_LOG_ENABLED. Construct one per wrapper
 // object, off the audio thread — the constructor is what initializes the logging layer,

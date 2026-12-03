@@ -23,7 +23,7 @@ auto run(uint32_t first, uint32_t count) -> std::vector<surface::Param>
     return out;
 }
 
-// Doctor Vibe's sections (plans/surfaces.md): 8, 7, 8 and 4 parameters.
+// Doctor Vibe's sections: 8, 7, 8 and 4 parameters.
 auto vibe() -> surface::Spec
 {
     return {.groups = {

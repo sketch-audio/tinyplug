@@ -5,7 +5,7 @@
 > both **tinyplug** and **[tiny_deps](../../tiny_deps)** (Skia must build on
 > Linux). Initial formats: **CLAP** and **VST3**; LV2 is kept in view but deferred.
 
-> **Where it stands (2026-12-03, from the MPC work, [mpc.md](mpc.md)):** Linux runs headless only, and only the MPC
+> **Where it stands (2026-12-03, from the MPC work; CLAUDE.md, "MPC"):** Linux runs headless only, and only the MPC
 > format builds there. In: `TINY_PLATFORM_LINUX` in `platform_defs.hpp`; tiny_core, tiny_dsp and every demo's `_lib`
 > compile for Linux (so far only cross-compiled for arm32/arm64 with Zig against glibc 2.31, never natively on
 > x86_64); `TINY_HEADLESS` trees (required on Linux: no tiny_platform, tiny_text, tiny_ui or Skia; editor `edit::None`);

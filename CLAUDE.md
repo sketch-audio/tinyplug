@@ -79,7 +79,7 @@ cmake --preset macos && cmake --build --preset macos   # Xcode, incl. AUv3
 Presets: `debug` (Unix Makefiles → `build-debug`), `macos` / `ios` (Xcode →
 `build-macos` / `build-ios`, required for AUv3), `windows` (VS, Windows hosts only),
 `web` / `web-nonisolated` (Emscripten; see "Web"), `mpc-arm64` / `mpc-arm32` (Ninja, cross-compiled with the Zig
-that tiny_deps' `./setup.sh --include-mpc` fetches; headless; see [mpc.md](plans/mpc.md)).
+that tiny_deps' `./setup.sh --include-mpc` fetches; headless; see "MPC").
 The manual equivalents still work, e.g.:
 
 ```
@@ -300,7 +300,7 @@ live alongside each interface: `process::Interface`, and a `concept Model` per m
   `models/surface.hpp`: ordered `groups` and a `ranking`, typed on `Address`. `User_surface` always exists (without a
   model, the tree's groups): `flow` pours groups into a `Shape` (a group starts a line, never straddles a page it fits
   on), `overview(n)` is the ranking then the flow. CLAP remote controls and the AU overview read it; `--surface` on
-  the contract checks prints every grid. Design and what's left: [surfaces.md](plans/surfaces.md).
+  the contract checks prints every grid. What's left: [surfaces.md](plans/surfaces.md).
 - **`work::Model`** ([tiny_work.hpp](libs/tiny_core/include/tiny_core/tiny_work.hpp)) — the
   worker's four channel variants plus tuning, declared as `models::Work` in
   `models/work.hpp`. Optional, and paired with `worker.hpp` (the `work::Worker` class).
@@ -781,6 +781,11 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
 
 ### MPC (wrappers/mpc/) — VST 2.4 ABI, HEADLESS, CROSS-COMPILED
 
+- The spec is the SDK's `docs/host-contract.md` (tiny_deps pins inMusic's mpc-plugin-builder-sdk, SDK 1.1): arm32
+  (Cortex-A17) and arm64 (A55) Linux `.so`s exporting only `VSTPluginMain`, glibc 2.31, C++ runtime static; 44.1 kHz,
+  `processReplacing` in place, blocks of 32–512; parameter writes from the audio thread between blocks and from the
+  UI thread during process; chunk and lifecycle calls on the UI thread, concurrent with process; no editor, no main
+  thread to deliver to. Instruments on screen MPCs; the MPC Sample loads effects only, as Knob FX.
 - inMusic's clean-room `mpc_vst2_abi.h` (tiny_deps `--include-mpc`), one `Effect` class, no SDK framework code.
   `make_mpc_plugin` builds a `.dylib` on macOS, only for inMusic's `mpc_host_sim` (a CTest, `<Base>_mpc_host_sim`),
   and the `.so` in the `mpc-*` trees, into `TINY_MPC_OUTPUT_DIR/<Company> - VST - <Name>/VST/<slug>-arm{32,64}.so`
@@ -1107,12 +1112,9 @@ its rules are in this file and its history in git.
 - **[headless-plugin.md](plans/headless-plugin.md)** — design. A plug-in with no editor and no
   `tiny_platform` / Skia link. The generated `TINY_HAS_EDITOR` / `edit::None` exist, and a headless tree
   (`TINY_HEADLESS`) builds every plug-in without its editor; the desktop formats' headless builds remain.
-- **[mpc.md](plans/mpc.md)** — in progress. The MPC format is in (P0–P2, see "MPC"); the Knob FX mapping (Surfaces)
-  and hardware measurements remain.
-- **[surfaces.md](plans/surfaces.md)** — Groups + Ranking landed (CLAP remote controls, AU overview); the MPC's
-  knobs and Q-Links wait on the build-time emitter decision. Targets, a compile-time Tier (Full / Light),
-  and a declarative Surface (groups flowed into any controller Shape, ranking, roles, pins) feeding CLAP remote
-  controls, AUv3 overview, AAX page tables, NKS and a new MPC format. Headless first.
+- **[surfaces.md](plans/surfaces.md)** — follow-up. Groups + ranking and the MPC format landed; left: AAX page
+  tables and roles from the surface, one `<Base>_tool` (page tables and preset exporters folded in), NKS, names by
+  length, Tier and Pins, and the MPC's hardware measurements, one-command package and product-drawn skin art.
 - **[param-lockfile.md](plans/param-lockfile.md)** — deferred. A checked-in `params.lock` per plug-in so the
   permanence rules above become build-time enforcement.
 - **[bounce-param-authority.md](plans/bounce-param-authority.md)** — in the tree, unmeasured in a real DAW.
@@ -1120,8 +1122,8 @@ its rules are in this file and its history in git.
   is in client-port.md). Holds the Logic diagnosis and evidence.
 - **[linux-feasibility.md](plans/linux-feasibility.md)** — feasibility. CLAP and VST3 on Linux.
 - **[roadmap-misc.md](plans/roadmap-misc.md)** — design. Windows multitouch, a macOS CPU backend, Windows
-  GPU sync, the web format's follow-ups (by-hand checks, test gaps, Graphite on WebGPU, CI), and the host bypass
-  from the editor.
+  GPU sync, the web format's follow-ups (by-hand checks, test gaps, Graphite on WebGPU, CI), the host bypass
+  from the editor, and one `tiny_plugin()` CMake call.
 
 ## Things to be careful about
 
