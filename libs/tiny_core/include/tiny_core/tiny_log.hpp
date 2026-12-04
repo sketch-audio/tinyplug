@@ -291,11 +291,12 @@ private:
         const auto TINY_LOG_CAT(tiny_log_scope_, __LINE__) = \
             ::tiny::log::Scope{::tiny::log::Cat::cat, ::tiny::log::Level::debug, TINY_LOG_SITE, nullptr, 0, name}
 
-    // Tags the calling thread once, then costs a thread-local read per call.
+    // Tags the calling thread: a scan of the tagged threads per call, and no thread_local (see set_thread_role).
     #define TINY_LOG_THREAD(role) \
         do { \
-            static thread_local const auto tiny_log_tagged = (::tiny::log::set_thread_role(::tiny::log::Thread_role::role), true); \
-            (void)tiny_log_tagged; \
+            if (::tiny::log::detail::this_thread_role() != ::tiny::log::Thread_role::role) { \
+                ::tiny::log::set_thread_role(::tiny::log::Thread_role::role); \
+            } \
         } while (false)
 
 #else

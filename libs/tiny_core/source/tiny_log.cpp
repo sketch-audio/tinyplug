@@ -609,8 +609,13 @@ auto ensure_ready() -> void
     });
 }
 
-thread_local auto t_role = Thread_role::unknown;
-thread_local auto t_id = uint32_t{};
+// Not thread_local: a dylib's thread_local is instantiated with malloc on a thread's first use, the audio thread's too.
+struct Role_slot {
+    std::atomic<uint32_t> thread{};
+    std::atomic<Thread_role> role{Thread_role::unknown};
+};
+constexpr auto max_tagged_threads = size_t{64}; // Only tagged threads take a slot; past this a thread stays unknown.
+std::array<Role_slot, max_tagged_threads> g_roles{};
 
 } // namespace
 
@@ -648,7 +653,15 @@ auto set_process_tag(const char* tag) -> void
 
 auto set_thread_role(Thread_role role) -> void
 {
-    t_role = role;
+    const auto id = detail::this_thread_id();
+    for (auto& slot : g_roles) {
+        auto owner = slot.thread.load(std::memory_order_acquire);
+        if (owner == 0 && slot.thread.compare_exchange_strong(owner, id, std::memory_order_acq_rel)) owner = id;
+        if (owner == id) {
+            slot.role.store(role, std::memory_order_relaxed);
+            return;
+        }
+    }
 }
 
 auto set_level(Level level) -> void
@@ -697,16 +710,18 @@ auto this_process_id() noexcept -> uint32_t
 
 auto this_thread_id() noexcept -> uint32_t
 {
-    if (t_id == 0) {
-        const auto hashed = std::hash<std::thread::id>{}(std::this_thread::get_id());
-        t_id = static_cast<uint32_t>(hashed) | 1u;
-    }
-    return t_id;
+    return static_cast<uint32_t>(std::hash<std::thread::id>{}(std::this_thread::get_id())) | 1u;
 }
 
 auto this_thread_role() noexcept -> Thread_role
 {
-    return t_role;
+    const auto id = this_thread_id();
+    for (const auto& slot : g_roles) {
+        const auto owner = slot.thread.load(std::memory_order_acquire);
+        if (owner == id) return slot.role.load(std::memory_order_relaxed);
+        if (owner == 0) break; // Slots are claimed in order.
+    }
+    return Thread_role::unknown;
 }
 
 auto process_tag() noexcept -> const char*
