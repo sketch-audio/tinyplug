@@ -586,15 +586,12 @@ OSStatus Effect::SetParameter(AudioUnitParameterID inID, AudioUnitScope inScope,
         _bypass_epoch.fetch_add(1, std::memory_order_relaxed);
     }
     else {
-        // I think we this could still fail here in case where plug-in is
-        // - not processing, but also not bypassed (common in Logic)
-        // - the user is controlling the plug-in via the host UI
-        [[maybe_unused]] const auto success = _to_processor.push(process::Event::Ordered{
+        // Fills while nothing renders and the host keeps setting (Logic, pluginval): the next render restates Globals().
+        const auto success = _to_processor.push(process::Event::Ordered{
             .event = process::Event::Set{.value = plain_value, .address = inID},
             .offset = static_cast<int32_t>(inBufferOffsetInFrames),
         });
-        assert(success && "Push to processor queue failed! Increase queue size.");
-        if (!success) _needs_resync.store(true, std::memory_order_relaxed); // If we can't push to the queue, we need to resync on the next render.
+        if (!success) _needs_resync.store(true, std::memory_order_relaxed);
     }
 
     // Maintain host values.
@@ -755,7 +752,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* outData)
 {
     // A load still waiting for main is the state. A copy, since the caller owns what we return.
     if (const auto pending = _pending.peek()) {
-        *outData = CFPropertyListCreateDeepCopy(kCFAllocatorDefault, **pending, kCFPropertyListMutableContainersAndLeaves);
+        *outData = CFPropertyListCreateDeepCopy(kCFAllocatorDefault, *(*pending)->plist, kCFPropertyListMutableContainersAndLeaves);
         return *outData ? OSStatus{noErr} : OSStatus{kAudioUnitErr_Uninitialized};
     }
     return _build_state(outData); // Any thread: everything it reads is safe anywhere.
@@ -764,7 +761,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* outData)
 auto Effect::_apply_pending() -> void
 {
     if (const auto load = _pending.take()) {
-        _apply_state(**load);
+        _apply_session(*(*load)->plist, (*load)->before, (*load)->after);
     }
     if (const auto preset = _pending_preset.exchange(-1); preset >= 0) {
         _apply_factory_preset(static_cast<size_t>(preset));
@@ -903,34 +900,58 @@ auto parameter_blob_ok(CFPropertyListRef plist) -> bool
     return true;
 }
 
+auto read_num(CFDictionaryRef dict, const char* key, int32_t& out) -> bool
+{
+    const auto cf_key = CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
+    const auto value = CFDictionaryGetValue(dict, cf_key);
+    CFRelease(cf_key);
+    if (!value || CFGetTypeID(value) != CFNumberGetTypeID()) return false;
+    CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt32Type, &out);
+    return true;
+}
+
 } // namespace
 
 OSStatus Effect::RestoreState(CFPropertyListRef plist)
 {
     if (!parameter_blob_ok(plist)) return kAudioUnitErr_InvalidPropertyValue;
 
-    // Off main, the load is the state at once and main applies it when the relay delivers.
+    // Off main, the parameters land at once, so a read straight after sees them; main applies the rest
+    // when the relay delivers. Under the base's lock so that a concurrent load can't interleave.
     if (!pthread_main_np()) {
         if (!plist || CFGetTypeID(plist) != CFDictionaryGetTypeID()) return kAudioUnitErr_InvalidPropertyValue;
+        const auto lock = std::lock_guard{_base_mutex};
+        const auto waiting = _pending.peek();
+        const auto before = waiting ? (*waiting)->before : _snapshot_knob_params(); // Main hasn't recorded the waiting one.
+        const auto result = _restore_parameters(plist);
+        if (result != noErr) return result;
         _pending_preset.store(-1); // The later request wins.
-        _pending.post(ausdk::Owned<CFPropertyListRef>::from_create(
-            CFPropertyListCreateDeepCopy(kCFAllocatorDefault, plist, kCFPropertyListImmutable)));
+        _pending.post(std::make_shared<const Pending_state>(Pending_state{
+            .plist = ausdk::Owned<CFPropertyListRef>::from_create(
+                CFPropertyListCreateDeepCopy(kCFAllocatorDefault, plist, kCFPropertyListImmutable)),
+            .before = before,
+            .after = _snapshot_knob_params(),
+        }));
         _apply_relay->post();
         return noErr;
     }
 
-    _pending.drop();
+    const auto superseded = _pending.take(); // Its step never recorded: undo goes back to before it.
     _pending_preset.store(-1);
-    return _apply_state(plist);
+    return _apply_state(plist, superseded ? (*superseded)->before : _snapshot_knob_params());
 }
 
-auto Effect::_apply_state(CFPropertyListRef plist) -> OSStatus
+auto Effect::_apply_state(CFPropertyListRef plist, const Knob_params& before) -> OSStatus
+{
+    const auto result = _restore_parameters(plist);
+    if (result != noErr) return result;
+    _apply_session(plist, before, _snapshot_knob_params());
+    return result;
+}
+
+auto Effect::_restore_parameters(CFPropertyListRef plist) -> OSStatus
 {
     using namespace params;
-
-    // Snapshot for host-load undo capture (knob space, pre-load) — must be taken
-    // before Super::RestoreState, which applies the new values into Globals().
-    const auto before = _snapshot_knob_params();
 
     auto result = OSStatus{};
     {
@@ -939,29 +960,11 @@ auto Effect::_apply_state(CFPropertyListRef plist) -> OSStatus
     }
     if (result != noErr) return result;
 
-    // Cast to dictionary.
-    auto dict = reinterpret_cast<CFDictionaryRef>(plist);
-    if (CFGetTypeID(dict) != CFDictionaryGetTypeID()) return result;
+    // The base refuses anything but a dictionary.
+    const auto dict = static_cast<CFDictionaryRef>(plist);
 
-    // Helper
-    auto read_num = [&](const auto key, auto& out) {
-        const auto cf_key = CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
-        const auto value = CFDictionaryGetValue(dict, cf_key);
-        CFRelease(cf_key);
-        if (value && CFGetTypeID(value) == CFNumberGetTypeID()) {
-            CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt32Type, &out);
-            return true;
-        }
-        return false;
-    };
-
-    // The load's undo step opens in the param block below; the document and the editor half join it.
-    auto host_after = _snapshot_knob_params();
-    auto host_changes = std::vector<edit::Action::Set>{};
-
-    // --- Parameter Values ---
     auto params_val = int32_t{};
-    if (read_num(State_rules::Auv2::num_params, params_val)) {
+    if (read_num(dict, State_rules::Auv2::num_params, params_val)) {
         const auto num_stored_params = static_cast<uint32_t>(params_val);
 
         if (num_params <= num_stored_params) {
@@ -989,10 +992,19 @@ auto Effect::_apply_state(CFPropertyListRef plist) -> OSStatus
         }
 
         _changes.push_n(change_list); // Batch publish everything.
+    }
+    return result;
+}
 
-        // Record the host load as one coalesced undo step (works editor open or closed).
-        host_after = _snapshot_knob_params();
-        _undo_history.push_host_load(before, host_after, host_changes);
+auto Effect::_apply_session(CFPropertyListRef plist, const Knob_params& before, const Knob_params& after) -> void
+{
+    const auto dict = static_cast<CFDictionaryRef>(plist);
+
+    // One coalesced undo step (editor open or closed); the document and the editor's half join it.
+    auto params_val = int32_t{};
+    if (read_num(dict, State_rules::Auv2::num_params, params_val)) {
+        auto host_changes = std::vector<edit::Action::Set>{};
+        _undo_history.push_host_load(before, after, host_changes);
     }
 
     // --- State document --- (a session without one loads the default)
@@ -1012,7 +1024,7 @@ auto Effect::_apply_state(CFPropertyListRef plist) -> OSStatus
     auto edit_state = State_map{};
     [&] {
         auto editor_val = int32_t{};
-        if (read_num(State_rules::Auv2::num_editor_items, editor_val)) {
+        if (read_num(dict, State_rules::Auv2::num_editor_items, editor_val)) {
             const auto num_editor_items = static_cast<uint32_t>(editor_val);
             if (num_editor_items == 0) return; // No editor state to read.
 
@@ -1106,9 +1118,7 @@ auto Effect::_apply_state(CFPropertyListRef plist) -> OSStatus
             edit_record = decode_edit_record({reinterpret_cast<const std::byte*>(CFDataGetBytePtr(data)), static_cast<size_t>(CFDataGetLength(data))});
         }
     }
-    load_editor_state(_edit_store, std::move(edit_state), edit_record, host_after);
-
-    return result;
+    load_editor_state(_edit_store, std::move(edit_state), edit_record, after);
 }
 
 // MARK: - Presets
@@ -1294,9 +1304,9 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& ioActionFlags, const AudioTi
             });
         });
 
+        // Bounded: the queue rounds up to a power of two and the host may push while we drain. The rest waits, in order.
         auto param_event = process::Event::Ordered{};
-        while (_to_processor.pop(param_event)) {
-            assert(_events.size() < _events.capacity() && "Events vector full!");
+        while (_events.size() < _events.capacity() && _to_processor.pop(param_event)) {
             _events.push_back(param_event);
         }
     }

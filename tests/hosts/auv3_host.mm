@@ -551,12 +551,21 @@ auto add_scenarios(const Bundle& bundle) -> void
             const auto same = [](const std::vector<uint8_t>& x, const std::vector<uint8_t>& y) {
                 return [Instance::decode(x) isEqualToDictionary:Instance::decode(y)];
             };
+            const auto values = [&] {
+                auto out = std::vector<AUValue>{};
+                for (AUParameter* p : instance.params) out.push_back(p.value);
+                return out;
+            };
             const auto a = instance.save();
+            const auto a_values = values();
             for (AUParameter* p : instance.params) p.value = static_cast<AUValue>(random.real(p.minValue, p.maxValue));
             const auto b = instance.save();
             expect_true(!same(a, b), "the two states should differ");
 
-            std::thread{[&] { @autoreleasepool { instance.load(Instance::decode(a)); } }}.join();
+            // Load off main, then read the parameters on that thread straight away.
+            auto read_back = std::vector<AUValue>{};
+            std::thread{[&] { @autoreleasepool { instance.load(Instance::decode(a)); read_back = values(); } }}.join();
+            expect_true(read_back == a_values, "parameters read straight after a load off main must be the loaded ones");
             auto from_other = std::vector<uint8_t>{};
             std::thread{[&] { @autoreleasepool { from_other = instance.save(); } }}.join();
             expect_true(same(from_other, a), "a save off main straight after a load off main must return what was loaded");
@@ -565,6 +574,7 @@ auto add_scenarios(const Bundle& bundle) -> void
             std::thread{[&] { @autoreleasepool { from_other = instance.save(); } }}.join();
             expect_true(same(from_other, a), "the applied load must save as loaded, off main");
             expect_true(same(instance.save(), a), "the applied load must save as loaded, on main");
+            expect_true(values() == a_values, "the applied load must keep the loaded parameters");
         }
     });
 

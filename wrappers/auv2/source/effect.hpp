@@ -134,13 +134,22 @@ private:
     auto _start_from_user_defaults() -> void;
 
     // ClassInfo. Hosts may save and load it from any thread. A save builds on the calling thread from
-    // what is safe anywhere (Globals(), the processor's document, the edit store); a load from off
-    // main waits in `_pending` (and is the state meanwhile) until `_apply_relay` applies it on main.
+    // what is safe anywhere (Globals(), the processor's document, the edit store). A load from off main
+    // restores the parameters at once; the rest waits in `_pending` (and is the state meanwhile) until
+    // `_apply_relay` applies it on main.
+    using Knob_params = std::array<double, User_params::num_params>;
+    struct Pending_state {
+        ausdk::Owned<CFPropertyListRef> plist{};
+        Knob_params before{}; // Before the first load main hasn't applied, for the undo step.
+        Knob_params after{};
+    };
     auto _build_state(CFPropertyListRef* outData) -> OSStatus;
-    auto _apply_state(CFPropertyListRef plist) -> OSStatus;
+    auto _apply_state(CFPropertyListRef plist, const Knob_params& before) -> OSStatus; // [main]
+    auto _restore_parameters(CFPropertyListRef plist) -> OSStatus; // [any] Globals() and the processor.
+    auto _apply_session(CFPropertyListRef plist, const Knob_params& before, const Knob_params& after) -> void; // [main] Undo, document, editor.
     auto _apply_factory_preset(size_t preset_number) -> OSStatus;
     auto _apply_pending() -> void; // [main] A load or preset that arrived off main.
-    Pending_load<ausdk::Owned<CFPropertyListRef>> _pending{};
+    Pending_load<std::shared_ptr<const Pending_state>> _pending{};
     // The base's current preset: written on main, read by a save from anywhere. Recursive: the base's
     // RestoreState calls PresentPreset listeners synchronously with it held, and one may read ClassInfo.
     std::recursive_mutex _base_mutex{};
@@ -204,7 +213,7 @@ private:
     Action_queue _actions{};
 
     // Snapshot all current param values in knob space (mirrors the receiver's get_param).
-    auto _snapshot_knob_params() -> std::array<double, num_params>
+    auto _snapshot_knob_params() -> Knob_params
     {
         auto out = std::array<double, num_params>{};
         for (auto i = decltype(num_params){}; i < num_params; ++i) {

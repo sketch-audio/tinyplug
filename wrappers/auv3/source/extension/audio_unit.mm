@@ -24,8 +24,11 @@ static_assert(false, "ARC must be enabled for this file");
 #endif
 
 // A fullState a host set off main, waiting for main to apply it.
+using Auv3_knobs = std::array<double, tiny::User_params::num_params>;
 struct Auv3_pending_state {
     NSDictionary<NSString*, id>* full_state{};
+    Auv3_knobs before{}; // Before the first load main hasn't applied, for the undo step.
+    Auv3_knobs after{};
 };
 using Auv3_pending_ptr = std::shared_ptr<const Auv3_pending_state>;
 
@@ -221,7 +224,7 @@ static auto presets_path() -> std::filesystem::path
 // [main] A load that arrived off main.
 - (void)applyPendingState {
     if (const auto load = _pending.take()) {
-        [self applyFullState:(*load)->full_state];
+        [self applySession:(*load)->full_state before:(*load)->before after:(*load)->after];
     }
 }
 
@@ -993,38 +996,43 @@ static auto presets_path() -> std::filesystem::path
 - (void)setFullState:(NSDictionary<NSString *,id> *)fullState {
     if (fullState == nil) return;
 
-    // Off main, the load is the state at once and main applies it when the relay delivers.
+    // Off main, the parameters land at once, so a read straight after sees them; main applies the rest
+    // when the relay delivers.
     if (![NSThread isMainThread]) {
+        const auto waiting = _pending.peek();
+        const auto before = waiting ? (*waiting)->before : [self snapshotKnobParams]; // Main hasn't recorded the waiting one.
+        if (![self restoreParameters:fullState]) return;
         auto pending = std::make_shared<Auv3_pending_state>();
         pending->full_state = [fullState copy];
+        pending->before = before;
+        pending->after = [self snapshotKnobParams];
         _pending.post(std::move(pending));
         _apply_relay->post();
         return;
     }
 
-    _pending.drop();
-    [self applyFullState:fullState];
+    const auto superseded = _pending.take(); // Its step never recorded: undo goes back to before it.
+    const auto before = superseded ? (*superseded)->before : [self snapshotKnobParams];
+    if (![self restoreParameters:fullState]) return;
+    [self applySession:fullState before:before after:[self snapshotKnobParams]];
 }
 
-// [main] A load: parameters, document and the editor's half, one undo step.
-- (void)applyFullState:(NSDictionary<NSString *,id> *)fullState {
+// [any] Every parameter in knob space (mirrors makeReceiver's get_param).
+- (Auv3_knobs)snapshotKnobParams {
+    using namespace tiny;
+    auto out = Auv3_knobs{};
+    for (auto i = size_t{}; i < out.size(); ++i) {
+        const auto& spec = User_params::param_spec(static_cast<uint32_t>(i));
+        out[i] = params::host_to_knob(_kernel.getParameter(static_cast<uint32_t>(i)), spec.semantics);
+    }
+    return out;
+}
+
+// [any] A load's parameters, into the tree (and so the kernel). NO if the archive was refused.
+- (BOOL)restoreParameters:(NSDictionary<NSString *,id> *)fullState {
     using namespace tiny;
 
     const auto num_params = static_cast<int32_t>(User_params::num_params);
-
-    // Snapshot all current param values in knob space (mirrors makeReceiver's get_param).
-    auto snapshot_knob_params = [&]() {
-        auto out = std::array<double, User_params::num_params>{};
-        for (auto i = decltype(num_params){}; i < num_params; ++i) {
-            const auto& spec = User_params::param_spec(static_cast<uint32_t>(i));
-            const auto host = _kernel.getParameter(static_cast<uint32_t>(i));
-            out[i] = params::host_to_knob(host, spec.semantics);
-        }
-        return out;
-    };
-
-    // Pre-load snapshot for host-load undo capture (before the base applies values).
-    const auto before = snapshot_knob_params();
 
     // AudioToolbox throws (NSInternalInconsistencyException) on a damaged parameter archive, and an
     // uncaught exception takes the host down with us. Refuse the whole load instead.
@@ -1032,7 +1040,7 @@ static auto presets_path() -> std::filesystem::path
         [super setFullState:fullState];
     }
     @catch (NSException*) {
-        return;
+        return NO;
     }
 
     // Clamped: the count comes from the host's plist and indexes param_spec below.
@@ -1091,8 +1099,14 @@ static auto presets_path() -> std::filesystem::path
         }
     }
 
+    return YES;
+}
+
+// [main] The rest of a load: one undo step, the document and the editor's half.
+- (void)applySession:(NSDictionary<NSString *,id> *)fullState before:(const Auv3_knobs&)before after:(const Auv3_knobs&)host_after {
+    using namespace tiny;
+
     // Record the host load as one coalesced undo step (works editor open or closed).
-    const auto host_after = snapshot_knob_params();
     auto host_changes = std::vector<edit::Action::Set>{};
     _undo_history.push_host_load(before, host_after, host_changes);
 

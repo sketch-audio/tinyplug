@@ -821,16 +821,29 @@ auto add_scenarios(const Bundle& bundle) -> void
             if (py) CFRelease(py);
             return equal;
         };
+        const auto values = [&] {
+            auto out = std::vector<AudioUnitParameterValue>{};
+            for (const auto& p : instance.params) {
+                auto value = AudioUnitParameterValue{};
+                AudioUnitGetParameter(instance.unit, p.id, kAudioUnitScope_Global, 0, &value);
+                out.push_back(value);
+            }
+            return out;
+        };
         const auto a = instance.save();
+        const auto a_values = values();
         for (const auto& p : instance.params) {
             AudioUnitSetParameter(instance.unit, p.id, kAudioUnitScope_Global, 0, static_cast<AudioUnitParameterValue>(random.real(p.info.minValue, p.info.maxValue)), 0);
         }
         const auto b = instance.save();
         expect_true(!same(a, b), "the two states should differ");
 
+        // As pluginval does: load off main, then read the parameters on that thread straight away.
         auto loaded = false;
-        std::thread{[&] { loaded = instance.load(a); }}.join();
+        auto read_back = std::vector<AudioUnitParameterValue>{};
+        std::thread{[&] { loaded = instance.load(a); read_back = values(); }}.join();
         expect_true(loaded, "load off main failed");
+        expect_true(read_back == a_values, "parameters read straight after a load off main must be the loaded ones");
         auto from_other = std::vector<uint8_t>{};
         std::thread{[&] { from_other = instance.save(); }}.join();
         expect_true(same(from_other, a), "a save off main straight after a load off main must return what was loaded");
@@ -839,6 +852,7 @@ auto add_scenarios(const Bundle& bundle) -> void
         std::thread{[&] { from_other = instance.save(); }}.join();
         expect_true(same(from_other, a), "the applied load must save as loaded, off main");
         expect_true(same(instance.save(), a), "the applied load must save as loaded, on main");
+        expect_true(values() == a_values, "the applied load must keep the loaded parameters");
     });
 
     Tests::add("state: corrupted ClassInfo never crashes, and a good one restores", [&bundle] {
