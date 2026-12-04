@@ -305,6 +305,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, A
             auto* data = static_cast<AudioUnitParameterStringFromValue*>(outData);
 
             const auto id = data->inParamID;
+            if (id >= num_params) return kAudioUnitErr_InvalidParameter;
             const auto& params = User_params::param_specs();
             const auto& param = params[id];
             const auto str = params::to_text(params::host_to_plain(*data->inValue, param.semantics), param.semantics);
@@ -316,6 +317,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, A
             auto* data = static_cast<AudioUnitParameterValueFromString*>(outData);
 
             const auto id = data->inParamID;
+            if (id >= num_params) return kAudioUnitErr_InvalidParameter;
             const auto& params = User_params::param_specs();
             const auto& param = params[id];
 
@@ -397,6 +399,7 @@ OSStatus Effect::GetParameterInfo(AudioUnitScope inScope, AudioUnitParameterID i
 {
     using namespace params;
     if (inScope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+    if (inParameterID >= num_params) return kAudioUnitErr_InvalidParameter;
 
     auto resolve_flags = [](const params::Spec& param, bool found_clump) {
         auto flags = AudioUnitParameterOptions{};
@@ -518,6 +521,7 @@ OSStatus Effect::GetParameterValueStrings(AudioUnitScope inScope, AudioUnitParam
 
     if (inScope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
     if (!outStrings) return noErr;
+    if (inParameterID >= num_params) return kAudioUnitErr_InvalidParameter;
 
     const auto& params = User_params::param_specs();
     const auto& param = params[inParameterID];
