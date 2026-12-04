@@ -413,29 +413,40 @@ function(configure_preset_list AU_TARGET OUTPUT_FILE)
 endfunction()
 
 function(copy_presets TARGET EXTENSION SOURCE_DIR DEST_DIR)
-    # Check if the directory exists to avoid GLOB errors
     if(EXISTS "${SOURCE_DIR}")
-        # Find all files with the specified extension
-        file(GLOB PRESET_FILES "${SOURCE_DIR}/*${EXTENSION}")
-
-        foreach(PRESET_FILE ${PRESET_FILES})
-            # Get just the filename (e.g., "Crunchy.tfx")
-            get_filename_component(PRESET_FILENAME "${PRESET_FILE}" NAME)
-
-            # Register the copy command
-            add_custom_command(
-                TARGET ${TARGET} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory "${DEST_DIR}"
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "${PRESET_FILE}"
-                    "${DEST_DIR}/${PRESET_FILENAME}"
-                COMMENT "Copying preset ${PRESET_FILENAME} to ${DEST_DIR}"
-                VERBATIM
-            )
-        endforeach()
+        file(GLOB PRESET_FILES CONFIGURE_DEPENDS "${SOURCE_DIR}/*${EXTENSION}")
+        copy_after_build(${TARGET} "${PRESET_FILES}" "${DEST_DIR}")
     else()
         message(STATUS "Note: Preset source directory not found: ${SOURCE_DIR}")
     endif()
+endfunction()
+
+# Copies FILES into DEST_DIR after TARGET links; editing one touches a generated source, which relinks TARGET.
+function(copy_after_build TARGET FILES DEST_DIR)
+    if(NOT FILES)
+        return()
+    endif()
+    string(MD5 _key "${DEST_DIR};${FILES}")
+    string(SUBSTRING "${_key}" 0 12 _key)
+    set(_trigger ${CMAKE_CURRENT_BINARY_DIR}/copied_files/${TARGET}_${_key}.cpp)
+    file(CONFIGURE OUTPUT ${_trigger} CONTENT "// Touched when a file ${TARGET} copies changes, so it relinks and copies.\n")
+    add_custom_command(
+        OUTPUT ${_trigger}
+        COMMAND ${CMAKE_COMMAND} -E touch ${_trigger}
+        DEPENDS ${FILES}
+        VERBATIM
+    )
+    target_sources(${TARGET} PRIVATE ${_trigger})
+    foreach(FILE_PATH IN LISTS FILES)
+        get_filename_component(FILE_NAME "${FILE_PATH}" NAME)
+        add_custom_command(
+            TARGET ${TARGET} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${DEST_DIR}"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FILE_PATH}" "${DEST_DIR}/${FILE_NAME}"
+            COMMENT "Copying ${FILE_NAME} to ${DEST_DIR}"
+            VERBATIM
+        )
+    endforeach()
 endfunction()
 
 # Compile mac_view.mm into a format plugin target with a unique ObjC class name,
@@ -479,17 +490,5 @@ function(configure_mac_view FORMAT_TARGET BASE_FILENAME VERSION_STRING BUILD_NUM
 endfunction()
 
 function(copy_file_list TARGET FILE_LIST DEST_DIR)
-    foreach(FILE_PATH IN LISTS FILE_LIST)
-        get_filename_component(FILE_NAME "${FILE_PATH}" NAME)
-
-        add_custom_command(
-            TARGET ${TARGET} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${DEST_DIR}"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${FILE_PATH}"
-                "${DEST_DIR}/${FILE_NAME}"
-            COMMENT "Copying file ${FILE_NAME} to ${DEST_DIR}"
-            VERBATIM
-        )
-    endforeach()
+    copy_after_build(${TARGET} "${FILE_LIST}" "${DEST_DIR}")
 endfunction()
