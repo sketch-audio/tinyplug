@@ -104,6 +104,15 @@ In code:
   ones would be cheap.
 - Windows: the wire move (AAX through `wire.hpp`) hasn't been built on MSVC; `windows-asan-hosts` before the next
   Windows release from main.
+- **Gesture-gated effects.** A file picker, popup, fullscreen, clipboard write or download needs the page's user
+  activation, which Safari grants only inside an input event's handler; the editor reacts a frame later. Today
+  `web_open_file` waits for the held press's release through `tinyplug_on_gesture` ([editor.js](../wrappers/web/js/editor.js)),
+  and a press and release that both land before the next frame still miss it. The follow-up is a stated policy, not
+  per-dialog fixes: one channel for effects that need a gesture, run inside the next qualifying input event, with
+  state commits left at the frame's end as everywhere else (React's split: handlers synchronous, commits batched).
+  Do it when a second such effect arrives (clipboard is the likely one). Backstop for a missed gesture: a small
+  "click to continue" overlay that earns a fresh one. Rejected: running a whole frame inside the event, which
+  changes the frame loop for one platform and still misses effects an editor asks for through a task.
 
 Later:
 - **Graphite on WebGPU** (`skia_use_dawn`, `skia_use_webgpu`); removes most of the main-thread cost. Ganesh on

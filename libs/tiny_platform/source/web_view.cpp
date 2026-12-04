@@ -256,7 +256,7 @@ auto platform::View::resize(int32_t w, int32_t h) -> void
 
 extern "C" {
 
-// kind: 0 down, 1 up, 2 move, 3 enter, 4 exit, 5 cancel. button: 0 left, 2 right (DOM numbering).
+// kind: 0 down, 1 up, 2 move, 3 enter, 4 exit, 5 cancel, 6 the page's context menu. button: 0 left, 2 right (DOM).
 EMSCRIPTEN_KEEPALIVE auto tiny_web_pointer(int kind, double x, double y, int button, int tag, int mods) -> void
 {
     using namespace tiny;
@@ -274,11 +274,12 @@ EMSCRIPTEN_KEEPALIVE auto tiny_web_pointer(int kind, double x, double y, int but
             break;
         case 1: {
             b->events.push(Event{.event = Pointer::Up{which, pos}, .pointer_tag = pointer_tag});
-            const auto start = which == Pointer::Button::left ? b->left_down : std::optional<Coords>{pos};
+            // A right click is the context menu (case 6), so only a left press clicks here.
+            const auto start = which == Pointer::Button::left ? b->left_down : std::nullopt;
             if (start && std::abs(pos.x - start->x) < click_slop && std::abs(pos.y - start->y) < click_slop) {
                 const auto now = Steady_clock::now();
                 const auto near = std::abs(pos.x - b->last_click_pos.x) < click_slop && std::abs(pos.y - b->last_click_pos.y) < click_slop;
-                const auto count = (which == Pointer::Button::left && near && now - b->last_click < double_click_time) ? 2u : 1u;
+                const auto count = (near && now - b->last_click < double_click_time) ? 2u : 1u;
                 b->events.push(Event{.event = Pointer::Click{which, count, pos}, .pointer_tag = pointer_tag});
                 b->last_click = count == 2 ? Steady_time{} : now;
                 b->last_click_pos = pos;
@@ -304,6 +305,10 @@ EMSCRIPTEN_KEEPALIVE auto tiny_web_pointer(int kind, double x, double y, int but
         case 5:
             b->events.push(Event{.event = Pointer::Cancel{pos}, .pointer_tag = pointer_tag});
             b->left_down.reset();
+            break;
+        case 6:
+            b->events.push(Event{.event = Pointer::Click{Pointer::Button::right, 1, pos}, .pointer_tag = pointer_tag});
+            b->left_down.reset(); // A control-click's left up is the menu's, not a click.
             break;
         default: break;
     }

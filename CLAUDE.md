@@ -753,7 +753,8 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
   halves over the worklet's port, and a plug-in with a worker is a configure error. Its Skia is
   `build-skia-web.sh nonisolated`. manifest.json's `"variant"` tells `host.js` which wire to use.
 - **Platform**: [web_view.cpp](libs/tiny_platform/source/web_view.cpp) draws from requestAnimationFrame, input
-  arrives through exports the page's listeners call ([editor.js](wrappers/web/js/editor.js)); CPU raster with
+  arrives through exports the page's listeners call ([editor.js](wrappers/web/js/editor.js)): a right click is the browser's context
+  menu (on the down on macOS, the up on Windows, control-click), and a press whose capture is lost is cancelled; CPU raster with
   `putImageData` ([web_context.cpp](libs/tiny_platform/source/web_context.cpp)); `platform::Paths` under an
   IndexedDB mount (`load_plugin({ storage: false })`: memory only, for a demo page; a mount that doesn't open in 3 s is skipped, as Safari can hold it behind its back/forward cache); browser dialogs. Skia for wasm comes from tiny_deps' `build-skia-web.sh` with its pinned emsdk,
   which the `web` presets also use — one toolchain for every object in a module.

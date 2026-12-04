@@ -9,6 +9,7 @@
 #endif
 
 #include <algorithm>
+#include <fstream>
 
 namespace tiny::edit {
 
@@ -124,7 +125,10 @@ auto Editor::_dialog(int which, const Frame& gain, const Frame& note, double gai
             }, ctx);
             break;
         case 4: platform::Dialogs::open_file("Open", "", [=](std::optional<std::string> p) { report(p ? "OPEN: " + *p : "OPEN: CANCELLED"); }, ctx); break;
-        case 5: platform::Dialogs::save_file("Save", "", "untitled", "txt", [=](std::optional<std::string> p) { report(p ? "SAVE: " + *p : "SAVE: CANCELLED"); }, ctx); break;
+        case 5: platform::Dialogs::save_file("Save", "", "untitled", "txt", [=](std::optional<std::string> p) {
+            if (p) std::ofstream{*p} << "Saved by Platform Demo.\n"; // On the web, what's written here downloads.
+            report(p ? "SAVE: " + *p : "SAVE: CANCELLED");
+        }, ctx); break;
         case 6: platform::Dialogs::choose_dir("Choose", "", [=](std::optional<std::string> p) { report(p ? "DIR: " + *p : "DIR: CANCELLED"); }, ctx); break;
         case 7: platform::Dialogs::open_url("https://github.com/sketch-audio/tinyplug", ctx); report("URL: REQUESTED"); break;
         case 8: { // A native field over the slider: Enter applies it as one gesture, Escape or clicking away leaves it.

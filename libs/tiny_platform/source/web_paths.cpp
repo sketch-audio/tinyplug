@@ -4,8 +4,7 @@
 
 namespace tiny {
 
-// In-memory for now (MEMFS): an editor's prefs and user presets last the page's lifetime. IDBFS / OPFS mounted
-// here is the persistent follow-up.
+// /tinyplug/user is IndexedDB in a browser (controller.js mounts it), so prefs and user presets persist per site.
 auto platform::Paths::format_readable(const std::string& /*bundle_id*/) -> std::filesystem::path
 {
     return "/tinyplug/resources";

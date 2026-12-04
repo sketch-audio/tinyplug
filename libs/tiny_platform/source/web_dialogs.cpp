@@ -46,7 +46,10 @@ auto park(std::function<void(std::optional<std::string>)> f, platform::Context c
 EM_JS(void, web_open_file, (std::uint32_t id), {
     const input = document.createElement("input");
     input.type = "file";
+    input.style.display = "none";
+    document.body.appendChild(input); // Older Safari ignores a picker that isn't in the page.
     input.onchange = async () => {
+        input.remove();
         const file = input.files[0];
         if (!file) { _tiny_web_dialog_done(id, 0); return; }
         const dir = "/tinyplug/tmp";
@@ -57,8 +60,8 @@ EM_JS(void, web_open_file, (std::uint32_t id), {
         _tiny_web_dialog_done(id, p);
         _free(p);
     };
-    input.oncancel = () => _tiny_web_dialog_done(id, 0);
-    input.click();
+    input.oncancel = () => { input.remove(); _tiny_web_dialog_done(id, 0); };
+    (globalThis.tinyplug_on_gesture ?? ((f) => f()))(() => input.click()); // On the press's release: editor.js.
 });
 
 EM_JS(void, web_download, (const char* path, const char* name), {
