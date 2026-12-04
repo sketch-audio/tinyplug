@@ -54,11 +54,16 @@ translate the host's API into framework events and back.
     audio_bench, fetched at a pinned commit; see [tests/README.md](tests/README.md). Run the
     `tsan` preset after touching any threading primitive. Fake hosts (`tests/hosts/`: CLAP, VST3,
     AUv2, AUv3, and AAX with the wrapper compiled in) drive the real demo bundles under the `tsan-hosts` / `asan-hosts` presets; run them
-    after touching a wrapper. Against AutomationDemo's Phase Out probe they also **bounce**: scripted
+    after touching a wrapper; PlatformDemo is left out of them and pluginval unless `-DTINY_TEST_PLATFORM_DEMO=ON` (its
+    dialogs take over the desktop and stall runs). Against AutomationDemo's Phase Out probe they also **bounce**: scripted
     host profiles (Logic's pre-roll, a midstream chase, an export that re-runs setup, ...) rendered
     twice after different histories must be bit-identical and equal a fresh instance. Reproducible
     bounces are a hallmark; a change that breaks one fails there. On Windows: `windows-tests`, `windows-asan`, `windows-asan-hosts`
-    (MSVC ASan only; CLAP, VST3 and AAX hosts).
+    (MSVC ASan only; CLAP, VST3 and AAX hosts). **pluginval** (Tracktion, `../pluginval` or
+    `TINY_PLUGINVAL`) runs on each demo's VST3 and AUv2 at strictness 10 with `--rtcheck enabled` under
+    its own preset (`cmake --preset pluginval && cmake --build --preset pluginval && ctest --preset pluginval`,
+    unsanitized, macOS); each AU is installed into `~/Library/Audio/Plug-Ins/Components` for its run and
+    whatever was there put back. Run it after touching a wrapper, with the hosts.
 
 ## Build
 
@@ -789,6 +794,10 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
   `Pending_load` ([pending_load.hpp](libs/tiny_core/include/tiny_core/pending_load.hpp)) and is
   the state meanwhile, so a save straight after it returns what was loaded; main applies it
   when a one-shot `Relay` delivers (AUv2, AUv3) or at `TimerWakeup` (AAX). No polling.
+  **The AUs restore the parameters at once, on the loading thread** (`Globals()` / the parameter
+  tree, and so the processor), so a parameter read straight after the load sees it, as pluginval
+  checks; only the undo step, document and editor wait, the step's before/after carried in the
+  pending load. AAX's parameters aren't safe off main, so there they still wait.
   CLAP and VST3 need none of this — their specs put state calls on the main/UI thread.
 - `State_adapter` ([state_adapter.hpp](libs/tiny_core/include/tiny_core/state_adapter.hpp))
   is the format-agnostic glue: a preset is `version`, `params`, `state` (the document, base64),

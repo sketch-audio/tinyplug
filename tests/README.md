@@ -50,14 +50,34 @@ cmake --preset tsan-hosts && cmake --build --preset tsan-hosts && ctest --preset
 | `vst3_validator` | `.vst3` | Steinberg's validator, built from source with the same sanitizer. |
 | `aax_host_<Demo>` | nothing: the wrapper's sources are compiled in, one executable per demo | Fakes the controller, automation delegate, view container and private data; drives the real data model, Direct Data module, GUI and algorithm. |
 
+PlatformDemo is left out unless `-DTINY_TEST_PLATFORM_DEMO=ON`: its editor opens alerts and file dialogs, which take
+over the desktop and often stall a run (under the AUv3 host, in `NSOpenPanel`). The same option covers pluginval.
+
 Every host runs the same scenarios: scan-style create and destroy; activate/process cycles across rates,
 block sizes and offline; state save/load/save identity, including streams that move a byte at a time;
 truncated and corrupted state; parameter text round trips; a chaos run (audio thread processing with
 automation, notes and transport while the main thread loads state, queries, flips bypass and
 reconfigures); and teardown straight after activity. The AU and AAX hosts also save and load state
-from another thread during chaos, and check that a load from off main reads back at once and is
+from another thread during chaos, and check that a load from off main reads back at once (the AUs' parameters too) and is
 then applied on main. Each audio block runs with an allocation trap
 armed, and the first few allocations print their stacks. Options: `--seed N`, `--seconds S`.
+
+### pluginval
+
+Tracktion's [pluginval](https://github.com/Tracktion/pluginval) (2.0.0-beta3 or later, found at `../pluginval` or
+`-DTINY_PLUGINVAL=<path>`) validates each demo's VST3 and AUv2, strictness 10, real-time checks on (label
+`pluginval`). pluginval isn't sanitized, so it has its own unsanitized tree:
+
+```sh
+cmake --preset pluginval && cmake --build --preset pluginval && ctest --preset pluginval
+```
+
+[pluginval/pluginval.sh](pluginval/pluginval.sh) runs one bundle; logs land in `build-pluginval/tests/pluginval/`. An
+AU is found only once registered, so each AU run installs its `.component` into `~/Library/Audio/Plug-Ins/Components`,
+restarts the registrar, and puts back whatever was there; the AU runs hold a resource lock so they never overlap. A
+registered `.appex` of the same plug-in would shadow the AUv2, and the script warns if it finds one. SineSynth's VST3
+and StepSequencer run without the real-time check: pluginval's own MIDI buffers allocate on the render thread there.
+`--rtcheck relaxed` is no substitute; it reports nothing at all.
 
 ### User defaults
 

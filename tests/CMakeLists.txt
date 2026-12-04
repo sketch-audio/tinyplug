@@ -145,7 +145,12 @@ if(TINY_BUILD_PLUGINS AND NOT EMSCRIPTEN)
     add_custom_target(tiny_host_tests)
     # Sessions saved by older builds, which every host must keep loading (fixtures/README.md).
     set(_session_fixtures ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/sessions)
-    set(_demos AutomationDemo BlockDemo GainDemo LatencyDemo MeterDemo PlatformDemo SineSynth StateDemo StepSequencer WorkerDemo)
+    set(_demos AutomationDemo BlockDemo GainDemo LatencyDemo MeterDemo SineSynth StateDemo StepSequencer WorkerDemo)
+    # PlatformDemo's editor opens alerts and file dialogs, which take over the desktop and often stall a run.
+    option(TINY_TEST_PLATFORM_DEMO "Run the fake hosts and pluginval on PlatformDemo too." OFF)
+    if(TINY_TEST_PLATFORM_DEMO)
+        list(APPEND _demos PlatformDemo)
+    endif()
 
     # A demo with a fixture preset (fixtures/presets/<demo>/Round Trip.json) has its hosts make it the user's default
     # preset for the user-defaults scenario.
@@ -189,8 +194,11 @@ if(TINY_BUILD_PLUGINS AND NOT EMSCRIPTEN)
         add_dependencies(tiny_host_tests vst3_host)
     endif()
 
-    # Each demo's contract checks (tools/contract_checks), no host.
-    foreach(demo ${_demos})
+    # Each demo's contract checks (tools/contract_checks), no host and no window: PlatformDemo's too.
+    set(_contract_demos ${_demos})
+    list(APPEND _contract_demos PlatformDemo)
+    list(REMOVE_DUPLICATES _contract_demos)
+    foreach(demo ${_contract_demos})
         if(NOT TARGET ${demo}_lib)
             continue()
         endif()
@@ -279,6 +287,43 @@ if(TINY_BUILD_PLUGINS AND NOT EMSCRIPTEN)
             add_dependencies(tiny_host_tests ${demo}_clap)
         endif()
     endforeach()
+
+    # pluginval (Tracktion) on each demo's VST3 and AUv2: strictness 10, real-time checks in process. Its own tree
+    # (the `pluginval` preset): an unsanitized build, since pluginval itself isn't. AUs are installed for each run.
+    if(APPLE AND NOT TINY_SANITIZE)
+        find_program(TINY_PLUGINVAL pluginval HINTS ${CMAKE_SOURCE_DIR}/../pluginval/pluginval.app/Contents/MacOS)
+        if(TINY_PLUGINVAL)
+            add_custom_target(tiny_pluginval_tests)
+            set(_pluginval ${CMAKE_CURRENT_SOURCE_DIR}/pluginval/pluginval.sh ${TINY_PLUGINVAL})
+            set(_pluginval_logs ${CMAKE_CURRENT_BINARY_DIR}/pluginval)
+            # pluginval 2.0.0-beta3's own MIDI buffers grow on the render thread (JUCE's MidiEventList / MidiBuffer
+            # addEvent) for these, which its real-time check reports. `relaxed` reports nothing at all, ours included.
+            set(_pluginval_rt_off SineSynth_vst3 StepSequencer_vst3 StepSequencer_auv2)
+            function(tiny_pluginval_args target out)
+                if(target IN_LIST _pluginval_rt_off)
+                    set(${out} --rtcheck disabled PARENT_SCOPE)
+                else()
+                    set(${out} "" PARENT_SCOPE)
+                endif()
+            endfunction()
+            foreach(demo ${_demos})
+                if(TARGET ${demo}_vst3)
+                    tiny_pluginval_args(${demo}_vst3 _args)
+                    add_test(NAME pluginval.vst3.${demo} COMMAND ${_pluginval} $<TARGET_BUNDLE_DIR:${demo}_vst3> ${_pluginval_logs}/${demo}_vst3.log ${_args})
+                    set_tests_properties(pluginval.vst3.${demo} PROPERTIES TIMEOUT 600 LABELS pluginval)
+                    add_dependencies(tiny_pluginval_tests ${demo}_vst3)
+                endif()
+                if(TARGET ${demo}_auv2) # One at a time: each installs its AU and restarts the registrar.
+                    tiny_pluginval_args(${demo}_auv2 _args)
+                    add_test(NAME pluginval.auv2.${demo} COMMAND ${_pluginval} $<TARGET_BUNDLE_DIR:${demo}_auv2> ${_pluginval_logs}/${demo}_auv2.log ${_args})
+                    set_tests_properties(pluginval.auv2.${demo} PROPERTIES TIMEOUT 600 LABELS pluginval RESOURCE_LOCK au_registry)
+                    add_dependencies(tiny_pluginval_tests ${demo}_auv2)
+                endif()
+            endforeach()
+        else()
+            message(STATUS "pluginval not found (TINY_PLUGINVAL): its tests are skipped")
+        endif()
+    endif()
 
     # The native preset exporters (tools/presets), run on a copy of each fixture preset in the build tree;
     # the VST3 and AAX hosts then load what they wrote, as a DAW loads a factory preset.

@@ -55,6 +55,14 @@
       "cacheVariables": { "TINY_BUILD_PLUGINS": "ON" }
     },
     {
+      "name": "pluginval",
+      "displayName": "pluginval on the demos' VST3 and AUv2",
+      "description": "Unsanitized plug-in bundles validated by Tracktion's pluginval (TINY_PLUGINVAL, default ../pluginval) at strictness 10 with real-time checks. Installs each AU for its run.",
+      "inherits": "tests",
+      "cacheVariables": { "TINY_BUILD_PLUGINS": "ON" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
       "name": "web",
       "displayName": "Web — wasm32 plug-ins (processor and controller modules)",
       "description": "The web format only, with tiny_deps' pinned emsdk (build-skia-web.sh installs it). Tests: ctest --preset web (label browser needs Chrome).",
@@ -132,6 +140,7 @@
     { "name": "asan",   "configurePreset": "asan",  "jobs": 8, "targets": ["tiny_tests"] },
     { "name": "tsan-hosts", "configurePreset": "tsan-hosts", "jobs": 8, "targets": ["tiny_tests", "tiny_host_tests"] },
     { "name": "asan-hosts", "configurePreset": "asan-hosts", "jobs": 8, "targets": ["tiny_tests", "tiny_host_tests"] },
+    { "name": "pluginval", "configurePreset": "pluginval", "jobs": 8, "targets": ["tiny_pluginval_tests"] },
     { "name": "web", "configurePreset": "web", "jobs": 8 },
     { "name": "web-nonisolated", "configurePreset": "web-nonisolated", "jobs": 8 },
     { "name": "web-tests", "configurePreset": "web-tests", "jobs": 8, "targets": ["tiny_tests"] },
@@ -162,6 +171,10 @@
     {
       "name": "asan-hosts", "inherits": "asan", "configurePreset": "asan-hosts",
       "filter": { "include": { "label": "host" } }
+    },
+    {
+      "name": "pluginval", "configurePreset": "pluginval", "output": { "outputOnFailure": true },
+      "filter": { "include": { "label": "pluginval" } }
     },
     { "name": "windows-tests", "configurePreset": "windows-tests", "configuration": "Debug", "output": { "outputOnFailure": true } },
     {
