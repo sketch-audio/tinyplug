@@ -14,6 +14,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 
 set(TINY_CORE_LIB tiny_core)
 add_library(${TINY_CORE_LIB} STATIC)
+tiny_release_debug_info(${TINY_CORE_LIB})
 
 target_sources(${TINY_CORE_LIB} PRIVATE
     source/gesture_recognizers.cpp

@@ -22,6 +22,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if (APPLE)
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        set(_tiny_release_debug_info_default ON)
+    else()
+        set(_tiny_release_debug_info_default OFF)
+    endif()
+    option(TINY_RELEASE_DEBUG_INFO "Compile Release with debug info, for dSYMs kept beside stripped products." ${_tiny_release_debug_info_default})
+
     enable_language(OBJC)
     enable_language(OBJCXX)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64") # Universal build.

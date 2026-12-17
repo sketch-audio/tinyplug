@@ -6,6 +6,7 @@
 
 set(TINY_PLATFORM_LIB tiny_platform)
 add_library(${TINY_PLATFORM_LIB} STATIC)
+tiny_release_debug_info(${TINY_PLATFORM_LIB})
 
 if(APPLE)
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS")

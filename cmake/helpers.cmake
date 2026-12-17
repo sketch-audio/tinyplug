@@ -298,6 +298,20 @@ macro(_tiny_source_dir)
     endif()
 endmacro()
 
+# Apple Release debug info per target, for dSYMs kept beside stripped products; pass any other static lib a plug-in links.
+function(tiny_release_debug_info)
+    if(NOT TINY_RELEASE_DEBUG_INFO OR NOT APPLE)
+        return()
+    endif()
+    foreach(_t IN LISTS ARGN)
+        if(CMAKE_GENERATOR STREQUAL "Xcode")
+            set_property(TARGET ${_t} PROPERTY XCODE_ATTRIBUTE_GCC_GENERATE_DEBUGGING_SYMBOLS[variant=Release] "YES")
+        else()
+            target_compile_options(${_t} PRIVATE $<$<CONFIG:Release>:-g>)
+        endif()
+    endforeach()
+endfunction()
+
 # Generate <tiny_models.hpp> from `<source>/models/{params,meters,blocks,state,work,view}.hpp`.
 # `SOURCE_DIR` defaults to `${CMAKE_CURRENT_SOURCE_DIR}/source`.
 function(configure_models target)
@@ -348,6 +362,7 @@ function(configure_plugin target)
     endif()
 
     set_property(TARGET ${target} PROPERTY TINY_HAS_WORKER ${TINY_HAS_WORKER}) # For make_web_plugin's variant check.
+    tiny_release_debug_info(${target})
 
     set(TINY_PLUGIN_DIR ${_tiny_src})
     set(dest ${CMAKE_CURRENT_BINARY_DIR}/generated)

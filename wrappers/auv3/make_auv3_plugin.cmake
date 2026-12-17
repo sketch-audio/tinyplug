@@ -205,6 +205,12 @@ function(make_auv3_plugin USER_TARGET)
             XCODE_ATTRIBUTE_APPLICATION_EXTENSION_API_ONLY "YES"
             XCODE_ATTRIBUTE_COPY_PHASE_STRIP "NO"
             XCODE_ATTRIBUTE_SKIP_INSTALL "YES"
+            # Strip and generate dSYM for release builds; non-global keeps the exported symbols a dylib needs.
+            XCODE_ATTRIBUTE_DEPLOYMENT_POSTPROCESSING[variant=Release] "YES"
+            XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT[variant=Release] "YES"
+            XCODE_ATTRIBUTE_STRIP_STYLE[variant=Release] "non-global"
+            XCODE_ATTRIBUTE_GCC_GENERATE_DEBUGGING_SYMBOLS[variant=Release] "YES"
+            XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT[variant=Release] "dwarf-with-dsym"
         )
     endif()
     # ---
@@ -275,11 +281,11 @@ function(make_auv3_plugin USER_TARGET)
             # Install stuff required so Xcode recognizes this as an app bundle (for distribution).
             XCODE_ATTRIBUTE_SKIP_INSTALL "NO"
             XCODE_ATTRIBUTE_INSTALL_PATH "/Applications"
-            XCODE_ATTRIBUTE_DEPLOYMENT_POSTPROCESSING "YES"
             # Strip and generate dSYM for release builds.
+            XCODE_ATTRIBUTE_DEPLOYMENT_POSTPROCESSING[variant=Release] "YES"
             XCODE_ATTRIBUTE_GCC_GENERATE_DEBUGGING_SYMBOLS[variant=Release] "YES"
             XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT[variant=Release] "dwarf-with-dsym"
-            XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT "YES"
+            XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT[variant=Release] "YES"
         )
     else()
         target_link_libraries(${APP_TARGET} PRIVATE
@@ -376,10 +382,10 @@ function(make_auv3_plugin USER_TARGET)
         )
         set_target_properties(${EXT_TARGET} PROPERTIES
             # Strip and generate dSYM for release builds.
-            XCODE_ATTRIBUTE_DEPLOYMENT_POSTPROCESSING "YES"
+            XCODE_ATTRIBUTE_DEPLOYMENT_POSTPROCESSING[variant=Release] "YES"
             XCODE_ATTRIBUTE_GCC_GENERATE_DEBUGGING_SYMBOLS[variant=Release] "YES"
             XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT[variant=Release] "dwarf-with-dsym"
-            XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT "YES"
+            XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT[variant=Release] "YES"
         )
     else()
         target_link_libraries(${EXT_TARGET} PRIVATE

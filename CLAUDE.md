@@ -683,6 +683,16 @@ undo, and state chunks). The GUI hangs off the data model.
 - Entitlements, Info.plist, and asset catalogues are templated under
   [wrappers/auv3/cmake/](wrappers/auv3/cmake/). The iOS framework has its
   own `Info-Core.plist` and bundle ID (`<base>.core`).
+- **Release debug info** (all Apple formats, here because AUv3 is where it bit). The aim: ship stripped binaries, keep
+  dSYMs that symbolicate to file and line. CMake's Release flags carry no `-g`, so the libraries holding the code had no
+  debug info and every dSYM held names only. `TINY_RELEASE_DEBUG_INFO` (default on for iOS, opt-in on macOS) adds it per
+  target through `tiny_release_debug_info`: `GCC_GENERATE_DEBUGGING_SYMBOLS` under Xcode, `-g` under other generators.
+  It covers every `configure_plugin` lib and tinyplug's static libs; a client's other static libs call it themselves.
+  Per target because a flag set in tinyplug's root doesn't reach a client's targets under FetchContent, and
+  `CMAKE_XCODE_ATTRIBUTE_*` lands at project level, where each target's own NO wins. The AUv3 extension and iOS app and
+  core framework strip and write dSYMs in Release only (Debug stays unstripped so lldb finds the objects); the desktop
+  formats aren't stripped here: the client's release script runs `dsymutil`, then `strip -x`, which also drops the
+  debug map. Collecting the dSYMs into an iOS archive is the client's script too.
 - iOS and macOS share the wrapper sources. `TINY_IOS_DEVICE_FAMILY`
   selects ipad/iphone/universal (`UIDeviceFamily` in the plist).
 - Optional IAP / App-Group entitlements are templated for the container

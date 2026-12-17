@@ -7,6 +7,7 @@
 
 set(TINY_TEXT_LIB tiny_text)
 add_library(${TINY_TEXT_LIB} STATIC)
+tiny_release_debug_info(${TINY_TEXT_LIB})
 
 target_sources(${TINY_TEXT_LIB} PRIVATE
     include/tiny_text/fonts.hpp
