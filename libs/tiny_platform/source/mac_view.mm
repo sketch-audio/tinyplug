@@ -12,6 +12,7 @@
 #include <tiny_platform/window_context.hpp>
 
 #include "window_registry.hpp"
+#include "apple_log.hpp"
 
 #include "mac_config.hpp"
 #ifndef TINY_MAC_VIEW
@@ -203,6 +204,9 @@ auto ns_font(const tiny::platform::Text::Field::Font& font) -> NSFont*
 - (void)stopDisplayLink;
 - (void)draw;
 - (void)detach;
+- (void)noteLink:(const char*)what;
+- (void)infoLink:(const char*)what;
+- (bool)linkRunning;
 - (void)beginTextField:(const tiny::platform::Text::Field&)spec done:(std::function<void(tiny::platform::Text::Result)>)done;
 - (void)blurTextField;
 - (void)endTextField;
@@ -223,6 +227,10 @@ static auto on_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeSt
     CVDisplayLinkRef _displayLink;
     dispatch_source_t _displaySource;
     TINY_MAC_TEXT_FIELD* _textField; // Not retained: the subview list holds it while it's open.
+    NSTimer* _watchdog; // 1 Hz: notices draws stopping while the view is in a window.
+    CFTimeInterval _lastDraw;
+    bool _stalled;
+    CFTimeInterval _lastRecovery;
 }
 
 - (id)initWithDelegate:(std::shared_ptr<tiny::View_delegate>)delegate onAutorelease:(std::function<void()>)onAutorelease {
@@ -250,11 +258,67 @@ static auto on_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeSt
                                                  selector:@selector(screenParametersChanged:)
                                                      name:NSApplicationDidChangeScreenParametersNotification
                                                    object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(occlusionChanged:)
+                                                     name:NSWindowDidChangeOcclusionStateNotification
+                                                   object:nil];
+
+        __block TINY_MAC_VIEW* self_ = self; // Unretained: invalidated in detach and dealloc.
+        _watchdog = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer*) { [self_ watchdogTick]; }];
+        [[NSRunLoop mainRunLoop] addTimer:_watchdog forMode:NSRunLoopCommonModes];
+        _lastDraw = CACurrentMediaTime();
     }
     return self;
 }
 
+- (void)noteLink:(const char*)what {
+    TINY_GFX_LOG("view %p: %{public}s (window %p, screen %u, visible %d)", self, what, self.window,
+                 [[self.window.screen.deviceDescription objectForKey:@"NSScreenNumber"] unsignedIntValue],
+                 (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0);
+}
+
+- (bool)linkRunning {
+    return _displayLink != nil;
+}
+
+- (void)infoLink:(const char*)what {
+    TINY_GFX_INFO("view %p: %{public}s (window %p, visible %d)", self, what, self.window,
+                  (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0);
+}
+
+// Draws stalled while the window is visible: rebuild, at most every 5 s; a link stopped on purpose is left alone.
+- (void)watchdogTick {
+    const auto silent = CACurrentMediaTime() - _lastDraw;
+    const auto stalled = self.window != nil && silent > 1.0;
+    if (stalled != _stalled) {
+        _stalled = stalled;
+        [self noteLink:stalled ? "draws stopped" : "draws resumed"];
+    }
+    const auto visible = (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0;
+    if (stalled && visible && CACurrentMediaTime() - _lastRecovery > 5.0) [self recoverDrawing];
+}
+
+// Uncovered after a long occlusion, a CAMetalLayer can vend no more drawables, to any link: rebuild the surface.
+- (void)recoverDrawing {
+    if (![self linkRunning]) return; // Stopped on purpose.
+    [self noteLink:"rebuilding a stalled surface"];
+    _lastRecovery = CACurrentMediaTime();
+    [self endTextField]; // Its layer hangs off the old one.
+    [self stopDisplayLink];
+    _delegate->rebuild_context(self);
+    [self startDisplayLink];
+}
+
+// A CAMetalDisplayLink pauses while its window is covered; uncovered after a stall, the surface is rebuilt.
+- (void)occlusionChanged:(NSNotification*)notification {
+    if (notification.object != self.window) return;
+    [self infoLink:"occlusion changed"];
+    const auto visible = (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0;
+    if (visible && CACurrentMediaTime() - _lastDraw > 1.0) [self recoverDrawing];
+}
+
 - (void)dealloc {
+    [_watchdog invalidate];
     [self endTextField];
     _on_autorelease(); // Need this for AUv2
     [self stopDisplayLink];
@@ -264,6 +328,8 @@ static auto on_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeSt
 // The owner is going away while AppKit still holds this view (AUv2: a host can dispose of the unit
 // with its view on screen). Stop drawing and forget everything that points back at the owner.
 - (void)detach {
+    [_watchdog invalidate];
+    _watchdog = nil;
     [self endTextField];
     [self stopDisplayLink];
     _on_autorelease = []() {};
@@ -308,6 +374,7 @@ static auto on_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeSt
     [self stopDisplayLink];
 
     NSScreen *screen = self.window.screen;
+    [self infoLink:screen ? "CVDisplayLink start" : "CVDisplayLink start: no screen"];
     if (!screen) return;
 
     CGDirectDisplayID displayID = [[screen.deviceDescription objectForKey:@"NSScreenNumber"] unsignedIntValue];
@@ -341,6 +408,8 @@ static auto on_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeSt
 }
 
 - (void)draw {
+    _lastDraw = CACurrentMediaTime();
+    if (_stalled) [self watchdogTick];
     const auto time_now = tiny::System_clock::now();
 
     // Resolve modifiers
@@ -374,10 +443,12 @@ static auto on_display_link(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeSt
 }
 
 - (void)windowDidChangeScreen:(NSNotification *)notification {
+    if (notification.object == self.window) [self noteLink:"window changed screen"];
     [self updateDisplayLinkForCurrentScreen];
 }
 
 - (void)screenParametersChanged:(NSNotification *)notification {
+    [self infoLink:"screen parameters changed"];
     [self updateDisplayLinkForCurrentScreen];
 }
 
@@ -612,6 +683,7 @@ API_AVAILABLE(macos(14.0))
 
 - (void)startDisplayLink {
     [self stopDisplayLink];
+    [self infoLink:"CAMetalDisplayLink start"];
     _metalDisplayLink = [[CAMetalDisplayLink alloc] initWithMetalLayer:(CAMetalLayer*)self.layer];
     _metalDisplayLink.delegate = self;
     [_metalDisplayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
@@ -619,10 +691,15 @@ API_AVAILABLE(macos(14.0))
 
 - (void)stopDisplayLink {
     if (_metalDisplayLink) {
+        [self infoLink:"CAMetalDisplayLink stop"];
         [_metalDisplayLink invalidate];
         [_metalDisplayLink release]; // From metal idea.
         _metalDisplayLink = nil;
     }
+}
+
+- (bool)linkRunning {
+    return _metalDisplayLink != nil;
 }
 
 - (void)metalDisplayLink:(CAMetalDisplayLink *)link needsUpdate:(CAMetalDisplayLinkUpdate *)update {

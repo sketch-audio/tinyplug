@@ -57,6 +57,14 @@ auto View_delegate::invalidate_context() -> void
     this->destroy_context();
 }
 
+auto View_delegate::rebuild_context(void* native_handle) -> void
+{
+    if (!_context) return;
+    _context->teardown();
+    _context->setup({.native_handle = native_handle});
+    this->resize_context();
+}
+
 auto View_delegate::detach() -> void
 {
     _draw = [](View_context&) {};

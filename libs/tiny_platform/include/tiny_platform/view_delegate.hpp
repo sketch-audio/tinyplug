@@ -22,6 +22,7 @@ public:
     auto draw(const User_interaction& interaction, const Time_point& time_now) -> void;
     auto set_dark(bool dark) -> void; // The host's or system's appearance, from the platform view: each frame's View_context::dark.
     auto invalidate_context() -> void;
+    auto rebuild_context(void* native_handle) -> void; // A fresh surface (macOS: layer, device, Skia) for one that stopped drawing.
     auto detach() -> void; // Its owner is gone: draw and notify become no-ops, the context goes.
 
     auto on_resize(const Rect_size& size) -> void;
