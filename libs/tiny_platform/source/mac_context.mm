@@ -16,6 +16,8 @@
 #include "include/gpu/ganesh/mtl/GrMtlDirectContext.h"
 #include "include/gpu/ganesh/mtl/GrMtlTypes.h"
 
+#include "apple_log.hpp"
+
 namespace tiny {
 
 // Metal + Skia state, hidden from window_context.hpp.
@@ -27,6 +29,25 @@ struct Window_context::Impl {
     void* queue{};     // id<MTLCommandQueue>
     void* layer{};     // CAMetalLayer*
     GrMTLHandle drawable{}; // id<CAMetalDrawable>
+    const char* draw_state{"ok"}; // Logged on change.
+    int failures{}; // Consecutive draws without a surface; a few in a row rebuild the context.
+
+    auto make_context() -> void
+    {
+        if (context) context->abandonContext();
+        auto backend = GrMtlBackendContext{};
+        backend.fDevice.retain(device);
+        backend.fQueue.retain(queue);
+        context = GrDirectContexts::MakeMetal(backend);
+        failures = 0;
+        TINY_GFX_LOG("context %p: Skia context %{public}s", this, context ? "built" : "failed to build");
+    }
+    auto note(const char* state) -> void
+    {
+        if (state == draw_state) return;
+        TINY_GFX_LOG("context %p: draw %{public}s (was %{public}s)", this, state, draw_state);
+        draw_state = state;
+    }
 };
 
 Window_context::Window_context() : _impl{std::make_unique<Impl>()} {}
@@ -49,10 +70,7 @@ auto Window_context::setup(const Setup& setup) -> void
     view.layer = layer;
     view.wantsLayer = YES;
 
-    auto backendContext = GrMtlBackendContext{};
-    backendContext.fDevice.retain(_impl->device);
-    backendContext.fQueue.retain(_impl->queue);
-    _impl->context = GrDirectContexts::MakeMetal(backendContext);
+    _impl->make_context();
 }
 
 auto Window_context::teardown() -> void
@@ -63,6 +81,7 @@ auto Window_context::teardown() -> void
         _impl->drawable = nullptr;
     }
 
+    _impl->surface.reset();
     if (_impl->context) {
         _impl->context->abandonContext();
         _impl->context.reset();
@@ -88,6 +107,7 @@ auto Window_context::set_drawable(void* drawable) -> void
 
 auto Window_context::begin_draw() -> void
 {
+    _impl->surface.reset(); // Never last frame's: end_draw presents only what this one drew.
     auto layer = static_cast<CAMetalLayer*>(_impl->layer);
 
     const auto drawable = [&]() -> id<CAMetalDrawable> {
@@ -102,14 +122,21 @@ auto Window_context::begin_draw() -> void
             return nextDrawable;
         }
     }();
-    if (!drawable) return;
+    if (!drawable) {
+        _impl->note("no drawable");
+        return;
+    }
+    if (!_impl->context || _impl->context->abandoned()) {
+        _impl->note("context abandoned");
+        _impl->make_context();
+        if (!_impl->context) return;
+    }
 
     auto texture_info = GrMtlTextureInfo{};
     texture_info.fTexture.retain(drawable.texture);
 
-    auto size = layer.drawableSize;
-
-    auto render_target = GrBackendRenderTargets::MakeMtl(size.width, size.height, texture_info);
+    // The texture's own size: the layer's drawableSize can change between the drawable's vend and this draw.
+    auto render_target = GrBackendRenderTargets::MakeMtl(drawable.texture.width, drawable.texture.height, texture_info);
 
     auto surface = SkSurfaces::WrapBackendRenderTarget(_impl->context.get(),
                                                        render_target,
@@ -118,8 +145,14 @@ auto Window_context::begin_draw() -> void
                                                        nullptr,
                                                        nullptr);
 
-    assert(surface && "Failed to create skia surface!");
+    _impl->note(surface ? "ok" : "no surface");
     _impl->surface = surface;
+    if (surface) {
+        _impl->failures = 0;
+    }
+    else if (++_impl->failures >= 3) {
+        _impl->make_context();
+    }
 }
 
 auto Window_context::get_canvas() -> Canvas
@@ -131,11 +164,17 @@ auto Window_context::get_canvas() -> Canvas
 auto Window_context::end_draw() -> void
 {
     if (!_impl->drawable) return;
+    if (!_impl->surface) { // Nothing drawn: never present an undrawn drawable.
+        CFRelease(_impl->drawable);
+        _impl->drawable = nullptr;
+        return;
+    }
 
     if (auto direct_context = _impl->context.get()) {
         direct_context->flush();
         direct_context->submit();
     }
+    _impl->surface.reset();
 
     auto drawable = static_cast<id<CAMetalDrawable>>(_impl->drawable);
 

@@ -27,6 +27,8 @@ static_assert(false, "This is a non-ARC file");
 #include "include/gpu/ganesh/mtl/GrMtlDirectContext.h"
 #include "include/gpu/ganesh/mtl/GrMtlTypes.h"
 
+#include "apple_log.hpp"
+
 @interface MetalView : UIView
 @end
 
@@ -48,6 +50,18 @@ struct Window_context::Impl {
     void* queue{};      // id<MTLCommandQueue>
     void* layer{};      // CAMetalLayer*
     GrMTLHandle drawable{}; // id<CAMetalDrawable>
+    int failures{}; // Consecutive draws without a surface; a few in a row rebuild the context.
+
+    auto make_context() -> void
+    {
+        if (context) context->abandonContext();
+        auto backend = GrMtlBackendContext{};
+        backend.fDevice.retain(device);
+        backend.fQueue.retain(queue);
+        context = GrDirectContexts::MakeMetal(backend);
+        failures = 0;
+        TINY_GFX_LOG("context %p: Skia context %{public}s", this, context ? "built" : "failed to build");
+    }
 };
 
 Window_context::Window_context() : _impl{std::make_unique<Impl>()} {}
@@ -74,10 +88,7 @@ auto Window_context::setup(const Setup& setup) -> void
     layer.frame = frame;
     _impl->layer = layer;
 
-    auto backendContext = GrMtlBackendContext{};
-    backendContext.fDevice.retain(_impl->device);
-    backendContext.fQueue.retain(_impl->queue);
-    _impl->context = GrDirectContexts::MakeMetal(backendContext);
+    _impl->make_context();
 }
 
 auto Window_context::teardown() -> void
@@ -88,6 +99,7 @@ auto Window_context::teardown() -> void
         _impl->drawable = nullptr;
     }
 
+    _impl->surface.reset();
     if (_impl->context) {
         _impl->context->abandonContext();
         _impl->context.reset();
@@ -145,6 +157,11 @@ auto Window_context::begin_draw() -> void
         }
     }();
     if (!drawable) return;
+    if (!_impl->context || _impl->context->abandoned()) {
+        TINY_GFX_LOG("context %p: abandoned", _impl.get());
+        _impl->make_context();
+        if (!_impl->context) return;
+    }
 
     auto texture_info = GrMtlTextureInfo{};
     texture_info.fTexture.retain(drawable.texture);
@@ -162,8 +179,14 @@ auto Window_context::begin_draw() -> void
                                                        nullptr,
                                                        nullptr);
 
-    assert(surface && "Failed to create skia surface!");
     _impl->surface = surface;
+    if (surface) {
+        _impl->failures = 0;
+    }
+    else if (++_impl->failures >= 3) {
+        TINY_GFX_LOG("context %p: no surface %d times", _impl.get(), _impl->failures);
+        _impl->make_context();
+    }
 }
 
 auto Window_context::get_canvas() -> Canvas
@@ -175,11 +198,17 @@ auto Window_context::get_canvas() -> Canvas
 auto Window_context::end_draw() -> void
 {
     if (!_impl->drawable) return;
+    if (!_impl->surface) { // Nothing drawn: never present an undrawn drawable.
+        CFRelease(_impl->drawable);
+        _impl->drawable = nullptr;
+        return;
+    }
 
     if (auto direct_context = _impl->context.get()) {
         direct_context->flush();
         direct_context->submit();
     }
+    _impl->surface.reset();
 
     auto drawable = static_cast<id<CAMetalDrawable>>(_impl->drawable);
 
