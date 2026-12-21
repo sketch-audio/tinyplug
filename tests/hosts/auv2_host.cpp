@@ -706,6 +706,23 @@ auto add_bounce_scenarios(const Bundle& bundle) -> void
 
 auto add_scenarios(const Bundle& bundle) -> void
 {
+    Tests::add("overview: the N most important are parameters, and a smaller N is their prefix", [&bundle] {
+        auto instance = Instance{bundle};
+        auto size = UInt32{};
+        if (AudioUnitGetPropertyInfo(instance.unit, kAudioUnitProperty_ParametersForOverview, kAudioUnitScope_Global, 0, &size, nullptr) != noErr) return;
+        auto all = std::vector<AudioUnitParameter>(size / sizeof(AudioUnitParameter));
+        expect_true(AudioUnitGetProperty(instance.unit, kAudioUnitProperty_ParametersForOverview, kAudioUnitScope_Global, 0, all.data(), &size) == noErr, "get failed");
+        for (const auto& p : all) {
+            expect_true(p.mAudioUnit == instance.unit, "another unit");
+            expect_true(std::ranges::any_of(instance.params, [&](const auto& q) { return q.id == p.mParameterID; }), std::format("id {} is no parameter", p.mParameterID));
+        }
+        if (all.size() < 2) return;
+        auto two = std::vector<AudioUnitParameter>(2);
+        auto two_size = static_cast<UInt32>(2 * sizeof(AudioUnitParameter));
+        expect_true(AudioUnitGetProperty(instance.unit, kAudioUnitProperty_ParametersForOverview, kAudioUnitScope_Global, 0, two.data(), &two_size) == noErr, "get 2 failed");
+        expect_true(two_size == 2 * sizeof(AudioUnitParameter) && two[0].mParameterID == all[0].mParameterID && two[1].mParameterID == all[1].mParameterID, "not a prefix");
+    });
+
     Tests::add("lifecycle: scan-style open and dispose, never initialized", [&bundle] {
         for (auto n = 0; n < 5; ++n) { auto instance = Instance{bundle}; }
         tiny::hosts::pump_main(10ms);

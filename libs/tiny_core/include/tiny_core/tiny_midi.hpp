@@ -8,7 +8,7 @@ namespace tiny::midi {
 
 // Performance data: notes and a closed set of player controls. Events on the audio thread,
 // never state: they don't write parameters, aren't saved, and never enter undo. What isn't
-// carried (SysEx, system messages, MIDI 2.0, ...) is listed in plans/midi-support.md.
+// carried (SysEx, system messages, MIDI 2.0, ...) is listed in plans/midi-support.md (git history).
 
 struct Note {
     // Which note. `id` is minted by the framework at `On` and carried by every later event for

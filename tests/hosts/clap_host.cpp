@@ -868,6 +868,30 @@ auto add_scenarios(const Bundle& bundle) -> void
         (void)host->take_problems(); // Bad chunks may legitimately log.
     });
 
+    Tests::add("remote controls: every page is named and names real parameters, once each", [&bundle] {
+        auto host = std::make_unique<Fake_host>();
+        {
+            auto instance = Instance{bundle, *host};
+            const auto* remote = static_cast<const clap_plugin_remote_controls*>(instance.plugin->get_extension(instance.plugin, CLAP_EXT_REMOTE_CONTROLS));
+            if (!remote) return;
+            auto seen = std::vector<clap_id>{};
+            const auto count = remote->count(instance.plugin);
+            expect_true(count > 0, "remote controls with no pages");
+            for (auto p = uint32_t{}; p < count; ++p) {
+                auto page = clap_remote_controls_page{};
+                expect_true(remote->get(instance.plugin, p, &page), std::format("page {} missing", p));
+                expect_true(page.page_name[0] != 0, std::format("page {} has no name", p));
+                for (const auto id : page.param_ids) {
+                    if (id == CLAP_INVALID_ID) continue;
+                    expect_true(std::ranges::any_of(instance.param_infos, [id](const auto& info) { return info.id == id; }), std::format("page {} names id {}, no parameter", p, id));
+                    expect_true(std::ranges::find(seen, id) == seen.end(), std::format("id {} on two pages", id));
+                    seen.push_back(id);
+                }
+            }
+        }
+        check_clean(*host, "remote controls");
+    });
+
     Tests::add("params: displayed text re-parses to the same text, values stay in range", [&bundle] {
         auto host = std::make_unique<Fake_host>();
         {

@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 option(TINY_BUILD_PLUGINS "Build the test plug-ins." ON)
 option(TINY_INSTALL_PLUGINS "Copy plug-ins to system folders after build (may prompt for admin privileges)" ON)
 option(TINY_BUILD_TESTS "Build the tests under tests/." OFF)
+option(TINY_HEADLESS "Build every plug-in without its editor: no tiny_platform, no Skia. Only the MPC format and the plug-in tools have a headless build yet." OFF)
 set(TINY_SANITIZE "" CACHE STRING "Sanitizers for the whole configure, e.g. thread or address,undefined. Empty for none.")
 
 project(tinyplug VERSION 0.5.0) # Version code is used to generate names for Obj-C classes.
@@ -17,6 +18,14 @@ if(NOT DEFINED TINY_LOG)
     endif()
 endif()
 message(STATUS "[tiny] logging layer: ${TINY_LOG}")
+
+# Linux is the MPC's, for now, and the MPC runs no editor code.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT TINY_HEADLESS)
+    message(FATAL_ERROR "[tiny] A Linux build is headless (the MPC): use an mpc-* preset, or set TINY_HEADLESS.")
+endif()
+if(TINY_HEADLESS)
+    message(STATUS "[tiny] headless: no editors, no tiny_platform, no Skia")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -166,6 +175,7 @@ include(wrappers/wrappers.cmake)
 include(tools/presets/make_preset_exporters.cmake)
 include(tools/pagetables/make_pagetable.cmake)
 include(tools/contract_checks/make_contract_checks.cmake)
+include(tools/plugin_tool/make_plugin_tool.cmake)
 
 # Framework. tiny_core is model-free and compiled once; tinyplug is the header-only,
 # model-aware half and only ever compiles inside a plug-in target.
@@ -176,9 +186,11 @@ add_subdirectory(libs/tinyplug)
 # tiny_dsp is a pure leaf; tiny_platform and tiny_text depend on core, so they follow core;
 # tiny_ui is header-only on top of tinyplug.
 add_subdirectory(libs/tiny_dsp)
-add_subdirectory(libs/tiny_platform)
-add_subdirectory(libs/tiny_text)
-add_subdirectory(libs/tiny_ui)
+if(NOT TINY_HEADLESS) # The editor's libraries: the platform, Skia's text and drawing.
+    add_subdirectory(libs/tiny_platform)
+    add_subdirectory(libs/tiny_text)
+    add_subdirectory(libs/tiny_ui)
+endif()
 
 # Build the plug-ins.
 if(TINY_BUILD_TESTS)

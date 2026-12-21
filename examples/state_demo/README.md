@@ -48,13 +48,13 @@ for the params and the pattern together.
 `presets/*.json` is the source: `version`, `name`, `params` (plain values by keypath) and
 `state` (the document's record, base64). From there:
 
-- **AUv2, AUv3, CLAP** list the JSON as factory presets (`TINY_NATIVE_PRESETS_DIR`).
+- **AUv2, AUv3, CLAP** list the JSON as factory presets (`tiny_add_presets` in `CMakeLists.txt`).
 - **AAX and VST3** get `presets/out/*.tfx` and `*.vstpreset`, written by the exporters in
   `tools/presets` and checked in. AAX copies the `.tfx` into the bundle
   (`TINY_FORMAT_PRESETS_DIR`); a `.vstpreset` is placed by an installer. After changing a
   preset, build and run `StateDemo_tfx_exporter` and `StateDemo_vstpreset_exporter`.
-- **The editor's buttons** load the same JSON, compiled in by `CMakeLists.txt`
-  (`factory_presets.hpp`), through `edit::Context::apply_preset` inside a transaction that
+- **The editor's buttons** load the same JSON, compiled in by `tiny_add_presets`
+  (`<tiny_presets.hpp>`), through `edit::Context::apply_preset` inside a transaction that
   also sets the name.
 
 The **current preset's name** is view state (`models/view.hpp`, `View::Undoable`): saved with

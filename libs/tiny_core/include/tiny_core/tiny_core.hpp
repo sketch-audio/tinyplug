@@ -20,6 +20,7 @@
 #include "serial_queue.hpp"
 #include "state_adapter.hpp"
 #include "state_record.hpp"
+#include "surface.hpp"
 #include "task_launcher.hpp"
 #include "task_manager.hpp"
 #include "tiny_blocks.hpp"

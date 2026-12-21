@@ -227,6 +227,11 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID inID, AudioUnitScope inScop
             return noErr;
         }
 #endif
+        case kAudioUnitProperty_ParametersForOverview: { // All of them, best first; the host's size takes its N.
+            outDataSize = static_cast<UInt32>(surface::overview(User_surface::spec(), num_params).size() * sizeof(AudioUnitParameter));
+            outWritable = false;
+            return noErr;
+        }
         case kAudioUnitProperty_CocoaUI: {
             outDataSize = sizeof(AudioUnitCocoaViewInfo);
             outWritable = false;
@@ -282,6 +287,13 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, A
             return noErr;
         }
 #endif
+        case kAudioUnitProperty_ParametersForOverview: {
+            auto* out = static_cast<AudioUnitParameter*>(outData);
+            for (const auto address : surface::overview(User_surface::spec(), num_params)) {
+                *out++ = AudioUnitParameter{.mAudioUnit = GetComponentInstance(), .mParameterID = address, .mScope = kAudioUnitScope_Global, .mElement = 0};
+            }
+            return noErr;
+        }
         case kAudioUnitProperty_BypassEffect: {
             const auto bypass = _bypass.is_bypassed();
             Serialize<UInt32>(bypass ? 1 : 0, outData);

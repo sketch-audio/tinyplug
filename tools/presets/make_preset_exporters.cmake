@@ -5,7 +5,7 @@
 
 # AAX SDK required.
 function(make_tfx_exporter USER_TARGET PRESET_DIR)
-    if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR EMSCRIPTEN)
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR EMSCRIPTEN OR CMAKE_CROSSCOMPILING) # A tool for the build machine.
         return()
     endif()
 
@@ -28,7 +28,7 @@ endfunction()
 
 # VST3 SDK required.
 function(make_vstpreset_exporter USER_TARGET PRESET_DIR)
-    if (CMAKE_SYSTEM_NAME STREQUAL "iOS" OR EMSCRIPTEN)
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS" OR EMSCRIPTEN OR CMAKE_CROSSCOMPILING) # A tool for the build machine.
         return()
     endif()
 

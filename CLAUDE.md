@@ -53,7 +53,7 @@ translate the host's API into framework events and back.
     (`cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan`). New tests use
     audio_bench, fetched at a pinned commit; see [tests/README.md](tests/README.md). Run the
     `tsan` preset after touching any threading primitive. Fake hosts (`tests/hosts/`: CLAP, VST3,
-    AUv2, AUv3, and AAX with the wrapper compiled in) drive the real demo bundles under the `tsan-hosts` / `asan-hosts` presets; run them
+    AUv2, AUv3, MPC, and AAX with the wrapper compiled in) drive the real demo bundles under the `tsan-hosts` / `asan-hosts` presets; run them
     after touching a wrapper; PlatformDemo is left out of them and pluginval unless `-DTINY_TEST_PLATFORM_DEMO=ON` (its
     dialogs take over the desktop and stall runs). Against AutomationDemo's Phase Out probe they also **bounce**: scripted
     host profiles (Logic's pre-roll, a midstream chase, an export that re-runs setup, ...) rendered
@@ -78,7 +78,8 @@ cmake --preset macos && cmake --build --preset macos   # Xcode, incl. AUv3
 
 Presets: `debug` (Unix Makefiles → `build-debug`), `macos` / `ios` (Xcode →
 `build-macos` / `build-ios`, required for AUv3), `windows` (VS, Windows hosts only),
-`web` / `web-nonisolated` (Emscripten; see "Web").
+`web` / `web-nonisolated` (Emscripten; see "Web"), `mpc-arm64` / `mpc-arm32` (Ninja, cross-compiled with the Zig
+that tiny_deps' `./setup.sh --include-mpc` fetches; headless; see "MPC").
 The manual equivalents still work, e.g.:
 
 ```
@@ -91,6 +92,10 @@ cmake --build build
   preset already sets `jobs: 8`.
 - macOS Xcode generator is required for AUv3 (`--preset macos`).
 - iOS AUv3: `--preset ios`.
+- **Headless trees** (`TINY_HEADLESS`, required on Linux): no tiny_platform, tiny_text, tiny_ui or Skia; every
+  plug-in's editor resolves to `edit::None`, and only formats with a headless build (the MPC, soon) make anything.
+  A plug-in adds its editor with `tiny_add_editor(<target> SOURCES ... LINK ...)` ([helpers.cmake](cmake/helpers.cmake)),
+  which a headless tree skips; the old `target_sources` + `tiny::skia` lines don't build there.
 - `TINY_BUILD_PLUGINS=ON` (default) builds the demos; `TINY_INSTALL_PLUGINS=ON`
   copies bundles to `~/Library/Audio/Plug-Ins/...` (or the Windows
   equivalent) after each build.
@@ -291,13 +296,18 @@ live alongside each interface: `process::Interface`, and a `concept Model` per m
   `MIDIEvent` and the MIDI output callback (factory by kind), AUv3 render events and
   `MIDIOutputEventBlock`, AAX MIDI nodes with the algorithm slicing at packet timestamps and
   editor notes on the inbound ring.
+- **`surface::Model`** ([surface.hpp](libs/tiny_core/include/tiny_core/surface.hpp)) — optional
+  `models/surface.hpp`: ordered `groups` and a `ranking`, typed on `Address`. `User_surface` always exists (without a
+  model, the tree's groups): `flow` pours groups into a `Shape` (a group starts a line, never straddles a page it fits
+  on), `overview(n)` is the ranking then the flow. CLAP remote controls and the AU overview read it; `--surface` on
+  the contract checks prints every grid. What's left: [surfaces.md](plans/surfaces.md).
 - **`work::Model`** ([tiny_work.hpp](libs/tiny_core/include/tiny_core/tiny_work.hpp)) — the
   worker's four channel variants plus tuning, declared as `models::Work` in
   `models/work.hpp`. Optional, and paired with `worker.hpp` (the `work::Worker` class).
 
 ## Model layer
 
-A plug-in declares models in `source/models/{params,meters,blocks,state,work,view}.hpp` and classes in
+A plug-in declares models in `source/models/{params,meters,blocks,state,work,view,surface}.hpp` and classes in
 `source/{processor,editor,worker}.hpp`. Discovery is **file presence, resolved by CMake**:
 `configure_models()` / `configure_plugin()` ([helpers.cmake](cmake/helpers.cmake)) generate
 `<tiny_models.hpp>` (`models::Resolved`, `User_params`/`User_meters`/`User_work`,
@@ -779,6 +789,46 @@ history; follow-ups are item 4 of [roadmap-misc.md](plans/roadmap-misc.md).
   (`web_split --link`), pages served `--no-isolation`. `node tools/web/serve.mjs` serves `tools/web/editor.html?plugin=<Base>`;
   each `<Base>.web/` is also a self-contained, deployable bundle with its own index.html.
 
+### MPC (wrappers/mpc/) — VST 2.4 ABI, HEADLESS, CROSS-COMPILED
+
+- The spec is the SDK's `docs/host-contract.md` (tiny_deps pins inMusic's mpc-plugin-builder-sdk, SDK 1.1): arm32
+  (Cortex-A17) and arm64 (A55) Linux `.so`s exporting only `VSTPluginMain`, glibc 2.31, C++ runtime static; 44.1 kHz,
+  `processReplacing` in place, blocks of 32–512; parameter writes from the audio thread between blocks and from the
+  UI thread during process; chunk and lifecycle calls on the UI thread, concurrent with process; no editor, no main
+  thread to deliver to. Instruments on screen MPCs; the MPC Sample loads effects only, as Knob FX.
+- inMusic's clean-room `mpc_vst2_abi.h` (tiny_deps `--include-mpc`), one `Effect` class, no SDK framework code.
+  `make_mpc_plugin` builds a `.dylib` on macOS, only for inMusic's `mpc_host_sim` (a CTest, `<Base>_mpc_host_sim`),
+  and the `.so` in the `mpc-*` trees, into `TINY_MPC_OUTPUT_DIR/<Company> - VST - <Name>/VST/<slug>-arm{32,64}.so`
+  with `plugin.json` and `version.xml` (`<Base>_mpc_validate` runs validate.py). Note effects are skipped.
+- **Those files come from the plug-in's models**, by `<Base>_tool mpc` ([tools/plugin_tool](tools/plugin_tool/)):
+  the cross tree can't run its own code, so it configures the same project natively and headless in
+  `<tree>/native-tools` (`ExternalProject`, target `tiny_tools`) and runs the tool after each `.so` links. The MPC
+  Sample's `knobs` / `shiftKnobs` are the surface's ranking (else its overview).
+- **The screen** (`Plugin Skins/`: `TUI.json` + `Q-Links.json`, always together; validate.py refuses one alone):
+  `make_mpc_plugin(<t> SKINS <dir>)` copies an author's folder as it is; `UI <ui.json>` lays out inMusic's ui.json
+  with their `gen_ui.py`; neither lays out the surface the same way (`<Base>_tool mpc-ui`: the flow into 4 × 4 pages,
+  a group per column of Q-Links); `NO_SKINS` keeps the MPC's default screen. gen_ui.py reads `params.json` from
+  `mpc-params` (no simulator needed), and Program Mode Q-Links are rewritten from the overview (`mpc-program`). It
+  finds parameters by name, so two host-visible ones sharing a name refuse the generated screen. The `.so` relinks
+  when a skin or ui.json changes, which re-packages.
+- **The download**: `cmake [-DPLUGINS="A;B"] -P tools/mpc_package.cmake` from the project root builds both trees, then
+  each `<Base>_mpc_package` (`mpc_package`: all) zips the folder with `INSTALL.txt` beside it (`<Base>_tool
+  mpc-install`: both install routes, the switches, the MPC Sample's knobs for an effect) into `TINY_MPC_PACKAGE_DIR`
+  (`build-mpc-packages/`), after validate.py passes. It refuses a folder missing either binary. The folder's name
+  drops the characters the MPC strips (`"#@,;:<>*^|?\/`), or the MPC wouldn't find it.
+- VST2's 0…1 is knob space; index is address order, hidden parameters included. `TINY_MPC_UID` (four characters)
+  overrides `TINY_PLUGIN_CODE` as `uniqueID`, which `plugin.json` must match forever.
+- **Parameter writes coalesce per block**: `_knob` atomics plus dirty bits, delivered at the top of a block only where
+  the plain value moved from what the processor last got. That is what absorbs the MPC's parameter-0 nudge at every
+  prepare (to 1 or 0 and straight back); don't add a dummy parameter. Loads (chunk, program) go through a
+  `Change_set` so they land whole in one block.
+- Resume (`mainsChanged(1)`) configures only when the rate moved, else restarts the stream. No `Relay`, no
+  `Pending_load`: nothing needs main. The chunk is preset JSON; programs are `tiny::presets::factory`.
+- Latency: no handshake; a proposal is accepted at once (`initialDelay`, `audioMasterIOChanged`). Whether the MPC
+  compensates is unmeasured.
+- Tested by `mpc_host` (`tests/hosts/`, macOS, the `.dylib`; host presets): the MPC's prepares and nudge, writes that
+  come straight back changing nothing, chunks while processing, chaos, and bounces after a prepare.
+
 ## State / preset model
 
 - **Persistence surfaces**: per-param scalar (host-managed), the `state::Model` record (the
@@ -924,6 +974,8 @@ OS's CPU/GPU backend. Planned backend work: [roadmap-misc.md](plans/roadmap-misc
   [libs/tiny_platform/CMakeLists.txt](libs/tiny_platform/CMakeLists.txt)) pending
   non-blocking frame sync.
 - Web: a `<canvas>`, Skia CPU raster blitted with `putImageData`; see "Web" above.
+- Linux (`TINY_PLATFORM_LINUX`): the MPC only, headless, so no tiny_platform at all. tiny_core builds for both MPC
+  ARM targets; `Relay` has no Linux implementation, on purpose, so a use fails to link rather than never delivering.
 - **`platform::Text`** ([platform_text.hpp](libs/tiny_platform/include/tiny_platform/platform_text.hpp)) opens a native
   single-line field over the editor (`NSTextField` in `mac_view.mm`, `UITextField` in `ios_view.mm`, a subclassed
   `EDIT` in `win_view.cpp`, an `<input>` in `web_view.cpp`) in the editor's embedded font; its callback fires once,
@@ -1073,8 +1125,11 @@ its rules are in this file and its history in git.
   sampler, drum machine): a processor-owned canonical source, off-thread prepare, pointer-swap install,
   persisted in the session.
 - **[headless-plugin.md](plans/headless-plugin.md)** — design. A plug-in with no editor and no
-  `tiny_platform` / Skia link. The generated `TINY_HAS_EDITOR` / `edit::None` exist; `configure_plugin`
-  still refuses a missing `editor.hpp`.
+  `tiny_platform` / Skia link. The generated `TINY_HAS_EDITOR` / `edit::None` exist, and a headless tree
+  (`TINY_HEADLESS`) builds every plug-in without its editor; the desktop formats' headless builds remain.
+- **[surfaces.md](plans/surfaces.md)** — follow-up. Groups + ranking and the MPC format landed; left: AAX page
+  tables and roles from the surface, one `<Base>_tool` (page tables and preset exporters folded in), NKS, names by
+  length, Tier and Pins, and the MPC's hardware measurements and product-drawn skin art.
 - **[param-lockfile.md](plans/param-lockfile.md)** — deferred. A checked-in `params.lock` per plug-in so the
   permanence rules above become build-time enforcement.
 - **[bounce-param-authority.md](plans/bounce-param-authority.md)** — in the tree, unmeasured in a real DAW.
@@ -1082,8 +1137,8 @@ its rules are in this file and its history in git.
   is in client-port.md). Holds the Logic diagnosis and evidence.
 - **[linux-feasibility.md](plans/linux-feasibility.md)** — feasibility. CLAP and VST3 on Linux.
 - **[roadmap-misc.md](plans/roadmap-misc.md)** — design. Windows multitouch, a macOS CPU backend, Windows
-  GPU sync, the web format's follow-ups (by-hand checks, test gaps, Graphite on WebGPU, CI), and the host bypass
-  from the editor.
+  GPU sync, the web format's follow-ups (by-hand checks, test gaps, Graphite on WebGPU, CI), the host bypass
+  from the editor, and one `tiny_plugin()` CMake call.
 
 ## Things to be careful about
 

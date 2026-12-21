@@ -10,8 +10,15 @@ The model layer already treats the editor as optional at compile time, the same 
 `configure_plugin` ([helpers.cmake](../cmake/helpers.cmake)) runs `_tiny_optional(EDITOR editor.hpp edit::None
 edit::Editor)`, and the generated `<tiny_plugin.hpp>` ([tiny_plugin.hpp.in](../cmake/tiny_plugin.hpp.in)) defines
 `TINY_HAS_EDITOR`, `has_editor`, and `User_editor` as `edit::None` when the file is absent. Then
-`configure_plugin` stops with *"editor.hpp is required (headless plug-ins are not supported yet)"*: no wrapper
-gates its editor members or view sources on `TINY_HAS_EDITOR` yet.
+`configure_plugin` stops with *"editor.hpp is required (headless plug-ins are not supported yet)"* outside a
+headless tree: no desktop wrapper gates its editor members or view sources on `TINY_HAS_EDITOR` yet.
+
+**Headless trees (landed with the MPC, 2026-12-03).** A tree-wide `-DTINY_HEADLESS=ON` (the `mpc-*` presets; required
+on Linux) skips tiny_platform, tiny_text, tiny_ui and Skia, and `configure_plugin` resolves every editor to
+`edit::None` whether or not `editor.hpp` exists. A plug-in names its editor sources and links through
+`tiny_add_editor(<target> SOURCES ... LINK ...)`, a no-op there. The MPC wrapper is the first headless format; AAX,
+CLAP and VST3 return early in a headless tree ("not in this format yet"), and AUv2 / AUv3 / web never see one. What
+remains is below: each desktop wrapper's gating, so a tree-wide or per-plug-in headless build makes those formats too.
 
 The web format's processor module is already a headless build in practice: a static archive contributes only the
 objects a module references, so it never links `editor.o` or Skia.

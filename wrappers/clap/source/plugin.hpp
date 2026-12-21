@@ -152,6 +152,11 @@ public:
     bool guiSetTransient(const clap_window* window) noexcept override;
 
     // latency
+    // Remote controls: the surface's pages of 8.
+    bool implementRemoteControls() const noexcept override { return !User_surface::clap_pages().empty(); }
+    uint32_t remoteControlsPageCount() noexcept override;
+    bool remoteControlsPageGet(uint32_t pageIndex, clap_remote_controls_page* page) noexcept override;
+
     bool implementsLatency() const noexcept override { return true; }
     uint32_t latencyGet() const noexcept override;
 

@@ -656,6 +656,14 @@ static auto presets_path() -> std::filesystem::path
     return _latency;
 }
 
+- (NSArray<NSNumber *> *)parametersForOverviewWithCount:(NSInteger)count {
+    auto* out = [NSMutableArray<NSNumber *> array];
+    for (const auto address : tiny::surface::overview(tiny::User_surface::spec(), static_cast<std::size_t>(std::max<NSInteger>(count, 0)))) {
+        [out addObject:@(address)];
+    }
+    return out;
+}
+
 - (NSTimeInterval)tailTime {
     return _kernel.tail_secs();
 }
