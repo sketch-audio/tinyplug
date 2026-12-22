@@ -635,8 +635,8 @@ undo, and state chunks). The GUI hangs off the data model.
   the state, until `TimerWakeup` applies it. A `GetChunkSize`/`GetChunk` pair keeps the
   chunk it sized, per thread. Every call uses a local
   `AAX_CChunkDataParser`; never the SDK's shared `mChunkParser`. The SDK's `LoadChunk`
-  over-reads truncated chunks — an SDK bug (to report to Avid), exempted from ASan in
-  the root `CMakeLists.txt` and `tests/sanitizers/asan.supp`.
+  over-reads truncated chunks (an SDK bug, to report to Avid), so `SetChunk` and `CompareActiveChunk` first walk a
+  chunk by its rules (`chunk_in_bounds`) and refuse one it would read past the end of; ASan checks the SDK in full.
 - AAX parameters are addressed by **string IDs**, not integers; `tree_to_aax_ids`
   in [adapters.hpp](wrappers/aax/source/adapters.hpp) builds canonical IDs from
   the param tree, and `aax_id_to_tiny` reverses the map.

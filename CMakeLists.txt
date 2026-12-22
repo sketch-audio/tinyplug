@@ -161,11 +161,6 @@ if(TINY_SANITIZE AND APPLE AND TARGET aaxsdk) # Likewise the AAX library, whose 
     add_library(tiny_aaxlib_from_source STATIC ${_aax_sources} ${_aax_root}/Libs/AAXLibrary/source/AAX_CAutoreleasePool.OSX.mm ${_aax_root}/Interfaces/ACF/CACFClassFactory.cpp)
     target_include_directories(tiny_aaxlib_from_source SYSTEM PRIVATE ${_aax_root}/Libs/AAXLibrary/include ${_aax_root}/Interfaces ${_aax_root}/Interfaces/ACF)
     target_compile_options(tiny_aaxlib_from_source PRIVATE -w)
-    # Known SDK bug, to report to Avid: LoadChunk over-reads a truncated chunk. Left uninstrumented
-    # for ASan only, so the hostile-chunk scenarios still check our side of SetChunk.
-    if(TINY_SANITIZE MATCHES "address")
-        set_source_files_properties(${_aax_root}/Libs/AAXLibrary/source/AAX_CChunkDataParser.cpp PROPERTIES COMPILE_OPTIONS -fno-sanitize=address)
-    endif()
     set_property(TARGET aaxsdk PROPERTY INTERFACE_LINK_LIBRARIES tiny_aaxlib_from_source "-framework Foundation")
 endif()
 

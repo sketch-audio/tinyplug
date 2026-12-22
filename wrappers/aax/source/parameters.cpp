@@ -560,6 +560,45 @@ auto copy_chunk(const AAX_SPlugInChunk* chunk) -> std::vector<char>
     return {bytes, bytes + chunk_data_offset() + size};
 }
 
+// The SDK's LoadChunk bounds-checks between elements but not within one; walk it by the same rules first and
+// refuse any chunk it would read past the end of (a truncated name, value or string).
+auto chunk_in_bounds(const AAX_SPlugInChunk* chunk) -> bool
+{
+    namespace defs = AAX_ChunkDataParserDefs;
+    const auto size = int64_t{chunk->fSize};
+    const auto* data = chunk->fData;
+    if (size <= 4) return true; // LoadChunk reads at most the version.
+    if (*reinterpret_cast<const int32_t*>(data) != defs::VERSION_ID_1) return true; // Read no further.
+
+    const auto terminated_within = [&](int64_t from, int64_t count) -> int64_t { // Length to the NUL, or -1.
+        const auto* end = static_cast<const char*>(std::memchr(data + from, 0, static_cast<size_t>(count)));
+        return end ? end - (data + from) : -1;
+    };
+    auto i = int64_t{4};
+    while (i < size) {
+        const auto name_length = terminated_within(i, std::min<int64_t>(int64_t(defs::MAX_NAME_LENGTH), size - i));
+        if (name_length < 0) return false;
+        const auto type = data[i];
+        i += name_length + 1;
+        i = (i + 3) / 4 * 4; // WordAlign
+        const auto need = [&](int64_t bytes) { return i + bytes <= size; };
+        switch (type) {
+            case 'd': if (!need(8)) return false; i += 8; break;
+            case 'f': case 'l': if (!need(4)) return false; i += 4; break;
+            case 's': if (!need(2)) return false; i += 4; break;
+            case 'r': {
+                if (i >= size) return false;
+                const auto length = terminated_within(i, size - i);
+                if (length < 0) return false;
+                i += length + 1;
+                break;
+            }
+            default: break; // No value (padding after a string).
+        }
+    }
+    return true;
+}
+
 // Parameters and the document, compared as persisted; editor state is not compared.
 auto chunks_equal(const AAX_SPlugInChunk* theirs_chunk, const AAX_SPlugInChunk* ours_chunk) -> bool
 {
@@ -747,7 +786,7 @@ AAX_Result Parameters::SetChunk(AAX_CTypeID iChunkID, const AAX_SPlugInChunk* iC
     if (iChunkID != State_rules::Aax::chunk_id) {
         return AAX_ERROR_INVALID_CHUNK_ID;
     }
-    if (iChunk == nullptr || iChunk->fSize < 0) return AAX_ERROR_MALFORMED_CHUNK;
+    if (iChunk == nullptr || iChunk->fSize < 0 || !chunk_in_bounds(iChunk)) return AAX_ERROR_MALFORMED_CHUNK;
 
     if (!_on_main()) {
         _pending.post(std::make_shared<Chunk_image>(Chunk_image{.bytes = copy_chunk(iChunk)}));
@@ -766,6 +805,7 @@ AAX_Result Parameters::CompareActiveChunk(const AAX_SPlugInChunk* iChunkP, AAX_C
         return AAX_SUCCESS;
     }
 
+    if (iChunkP->fSize < 0 || !chunk_in_bounds(iChunkP)) { *oIsEqual = true; return AAX_SUCCESS; } // Unreadable: as unknown.
     const auto ours = _make_chunk();
     if (!ours) { *oIsEqual = true; return AAX_SUCCESS; } // Nothing to compare against: keep the light off.
     *oIsEqual = chunks_equal(iChunkP, ours->chunk());
